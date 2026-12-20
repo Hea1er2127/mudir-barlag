@@ -1,0 +1,89 @@
+name: Build
+
+# Builds the Android app and the Windows exam server (with the web admin
+# panel inside) on every push. Download them from the run's "Artifacts".
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: Server tests
+        working-directory: server
+        run: |
+          dart pub get
+          dart test
+      - name: App checks
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: Build APK
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ../mudir-barlag.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mudir-barlag-android
+          path: mudir-barlag.apk
+
+  windows-server:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: Build web admin panel
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build web --release --no-web-resources-cdn
+      - name: Build server
+        working-directory: server
+        run: |
+          dart pub get
+          dart build cli
+      - name: Put the server package together
+        shell: pwsh
+        run: |
+          $out = "mudir-barlag-server"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item -Recurse server/build/cli/windows_x64/bundle/* $out
+          Copy-Item -Recurse app/build/web "$out/web"
+          Copy-Item server/start-server.bat $out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mudir-barlag-server-windows
+          path: mudir-barlag-server
