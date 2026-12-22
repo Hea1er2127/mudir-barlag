@@ -34,7 +34,7 @@ class _AdminHomeState extends State<AdminHome> {
       appBar: AppBar(
         title: Text('${context.t('adminPanel')} · ${tabs[_tab].$2}'),
         actions: [
-          const LanguageButton(),
+          const AppBarSettings(),
           IconButton(tooltip: context.t('signOut'), icon: const Icon(Icons.logout), onPressed: backend.signOut),
         ],
       ),

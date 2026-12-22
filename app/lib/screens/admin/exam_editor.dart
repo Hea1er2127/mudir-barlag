@@ -19,12 +19,8 @@ class ExamEditor extends StatelessWidget {
         load: () async => (await backend.subjects(), await backend.classes(), await backend.questions()),
         builder: (context, data, _) {
           final (subjects, classes, questions) = data;
-          if (subjects.isEmpty || classes.isEmpty) {
-            return ListView(padding: const EdgeInsets.all(24), children: [
-              Text('${context.t('subjects')}: ${subjects.length}, ${context.t('classes')}: ${classes.length}'),
-              const SizedBox(height: 8),
-              Text('${context.t('newSubject')} / ${context.t('newClass')}'),
-            ]);
+          if (classes.isEmpty) {
+            return ListView(padding: const EdgeInsets.all(24), children: [Text(context.t('newClass'))]);
           }
           return _ExamForm(exam: exam, subjects: subjects, classes: classes, questions: questions);
         },
@@ -49,7 +45,7 @@ class _ExamFormState extends State<_ExamForm> {
   final _form = GlobalKey<FormState>();
   late final _title = TextEditingController(text: widget.exam?.title);
   late final _duration = TextEditingController(text: '${widget.exam?.durationMinutes ?? 40}');
-  late String _subjectId = widget.exam?.subjectId ?? widget.subjects.first.id;
+  late final Set<String> _subjectIds = {...?widget.exam?.subjects.map((s) => s.id)};
   late DateTime _startsAt = widget.exam?.startsAt ?? _tomorrowAt(9);
   late DateTime _endsAt = widget.exam?.endsAt ?? _tomorrowAt(15);
   late bool _shuffleQ = widget.exam?.shuffleQuestions ?? true;
@@ -71,6 +67,7 @@ class _ExamFormState extends State<_ExamForm> {
     String? problem;
     if (!_endsAt.isAfter(_startsAt)) problem = 'endBeforeStart';
     if (_classIds.isEmpty) problem = 'pickClass';
+    if (_mixedGrades) problem = 'mixedGrades';
     if (_questionIds.isEmpty) problem = 'pickQuestion';
     if (problem != null) return showInfo(context, context.t(problem));
 
@@ -79,7 +76,6 @@ class _ExamFormState extends State<_ExamForm> {
       await backend.saveExam(Exam(
         id: widget.exam?.id,
         title: _title.text.trim(),
-        subjectId: _subjectId,
         startsAt: _startsAt,
         endsAt: _endsAt,
         durationMinutes: int.parse(_duration.text),
@@ -98,9 +94,70 @@ class _ExamFormState extends State<_ExamForm> {
     }
   }
 
+  Set<int> get _classGrades => {
+        for (final c in widget.classes)
+          if (_classIds.contains(c.id) && c.grade != null) c.grade!
+      };
+  bool get _mixedGrades => _classGrades.length > 1;
+
+  /// Drops questions that no longer fit the classes' grade or the subjects.
+  void _prune() {
+    final grade = _classGrades.length == 1 ? _classGrades.first : null;
+    final fits = {
+      for (final q in widget.questions)
+        if (_subjectIds.contains(q.subjectId) && (grade == null || q.grade == null || q.grade == grade)) q.id
+    };
+    _questionIds.removeWhere((id) => !fits.contains(id));
+  }
+
+  List<Widget> _subjectSections(BuildContext context, int grade) {
+    return [
+      for (final s in widget.subjects)
+        if (_subjectIds.contains(s.id))
+          Builder(builder: (context) {
+            final list = widget.questions
+                .where((q) => q.subjectId == s.id && (q.grade == null || q.grade == grade))
+                .toList();
+            final chosen = list.where((q) => _questionIds.contains(q.id)).length;
+            return Card(
+              child: ExpansionTile(
+                key: PageStorageKey(s.id),
+                title: Text(subjectName(context, s.code, s.name)),
+                subtitle: Text('$chosen / ${list.length}'),
+                children: [
+                  if (list.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(context.t('noItems'))),
+                  if (list.isNotEmpty)
+                    CheckboxListTile(
+                      title: Text(context.t('selectAll'), style: const TextStyle(fontWeight: FontWeight.bold)),
+                      value: chosen == list.length,
+                      onChanged: (v) => setState(() {
+                        final ids = list.map((q) => q.id!).toList();
+                        _questionIds.removeWhere(ids.contains);
+                        if (v == true) _questionIds.addAll(ids);
+                      }),
+                    ),
+                  for (final q in list)
+                    CheckboxListTile(
+                      value: _questionIds.contains(q.id),
+                      onChanged: (v) =>
+                          setState(() => v! ? _questionIds.add(q.id!) : _questionIds.remove(q.id)),
+                      title: Text(q.body, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      subtitle: Text([
+                        if (q.topic.isNotEmpty) q.topic,
+                        context.t('type.${q.type.value}'),
+                        '${fmtNum(q.points)} ${context.t('points')}',
+                      ].join(' · ')),
+                    ),
+                ],
+              ),
+            );
+          }),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
-    final subjectQuestions = widget.questions.where((q) => q.subjectId == _subjectId).toList();
+    final grade = _classGrades.length == 1 ? _classGrades.first : null;
     final byId = {for (final q in widget.questions) q.id!: q};
     final totalPoints = _questionIds.fold<num>(0, (s, id) => s + (byId[id]?.points ?? 0));
     const gap = SizedBox(height: 16);
@@ -117,17 +174,6 @@ class _ExamFormState extends State<_ExamForm> {
                 controller: _title,
                 decoration: InputDecoration(labelText: context.t('examTitle')),
                 validator: (v) => v!.trim().isEmpty ? context.t('required') : null,
-              ),
-              gap,
-              DropdownButtonFormField<String>(
-                initialValue: _subjectId,
-                decoration: InputDecoration(labelText: context.t('subject')),
-                items: [for (final s in widget.subjects) DropdownMenuItem(value: s.id, child: Text(s.name))],
-                onChanged: (v) => setState(() {
-                  _subjectId = v!;
-                  // Questions from another subject no longer fit.
-                  _questionIds.removeWhere((id) => byId[id]?.subjectId != v);
-                }),
               ),
               gap,
               Wrap(spacing: 12, runSpacing: 12, children: [
@@ -152,9 +198,33 @@ class _ExamFormState extends State<_ExamForm> {
                   FilterChip(
                     label: Text(c.name),
                     selected: _classIds.contains(c.id),
-                    onSelected: (v) => setState(() => v ? _classIds.add(c.id) : _classIds.remove(c.id)),
+                    // Only classes of one grade can share an exam.
+                    onSelected: _classIds.contains(c.id) || grade == null || c.grade == null || c.grade == grade
+                        ? (v) => setState(() {
+                              v ? _classIds.add(c.id) : _classIds.remove(c.id);
+                              _prune();
+                            })
+                        : null,
                   ),
               ]),
+              gap,
+              Text(context.t('examSubjects'), style: title),
+              const SizedBox(height: 8),
+              if (grade == null)
+                Text(context.t('pickClassFirst'))
+              else
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final s in widget.subjects)
+                    if (s.taughtIn(grade) || _subjectIds.contains(s.id))
+                      FilterChip(
+                        label: Text(subjectName(context, s.code, s.name)),
+                        selected: _subjectIds.contains(s.id),
+                        onSelected: (v) => setState(() {
+                          v ? _subjectIds.add(s.id) : _subjectIds.remove(s.id);
+                          _prune();
+                        }),
+                      ),
+                ]),
               gap,
               SwitchListTile(
                   title: Text(context.t('shuffleQuestions')),
@@ -178,18 +248,8 @@ class _ExamFormState extends State<_ExamForm> {
                 Text(context.t('selectedCount', {'n': _questionIds.length, 'points': fmtNum(totalPoints)})),
               ]),
               const SizedBox(height: 8),
-              if (subjectQuestions.isEmpty) Text(context.t('noItems')),
-              for (final q in subjectQuestions)
-                CheckboxListTile(
-                  value: _questionIds.contains(q.id),
-                  onChanged: (v) => setState(() => v! ? _questionIds.add(q.id!) : _questionIds.remove(q.id)),
-                  title: Text(q.body, maxLines: 2, overflow: TextOverflow.ellipsis),
-                  subtitle: Text([
-                    if (q.topic.isNotEmpty) q.topic,
-                    context.t('type.${q.type.value}'),
-                    '${fmtNum(q.points)} ${context.t('points')}',
-                  ].join(' · ')),
-                ),
+              if (grade != null && _subjectIds.isEmpty) Text(context.t('pickSubject')),
+              if (grade != null) ..._subjectSections(context, grade),
               gap,
               FilledButton(onPressed: _saving ? null : _save, child: Text(context.t('save'))),
               const SizedBox(height: 32),

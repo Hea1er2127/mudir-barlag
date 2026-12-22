@@ -126,6 +126,19 @@ class HttpBackend extends ExamBackend {
       _signedIn(await _call('login', {'username': username.trim().toLowerCase(), 'password': password}));
 
   @override
+  Future<void> signInWithCard(String url, String token) async {
+    final previous = _serverUrl;
+    try {
+      await setServerUrl(url);
+    } on OfflineException {
+      // The computer's address may have changed since the card was printed.
+      if (previous == null || previous == normalizeUrl(url)) rethrow;
+      await setServerUrl(previous);
+    }
+    await _signedIn(await _call('login_qr', {'token': token}));
+  }
+
+  @override
   Future<void> signOut() async {
     try {
       await _call('logout');
@@ -143,7 +156,8 @@ class HttpBackend extends ExamBackend {
   Future<List<SchoolClass>> classes() async => _list(await _call('classes')).map(SchoolClass.fromJson).toList();
 
   @override
-  Future<void> saveClass(String? id, String name) => _call('save_class', {'id': id, 'name': name});
+  Future<void> saveClass(String? id, int grade, String letter) =>
+      _call('save_class', {'id': id, 'grade': grade, 'letter': letter});
 
   @override
   Future<void> deleteClass(String id) => _call('delete_class', {'id': id});
@@ -182,14 +196,8 @@ class HttpBackend extends ExamBackend {
   Future<List<Subject>> subjects() async => _list(await _call('subjects')).map(Subject.fromJson).toList();
 
   @override
-  Future<void> saveSubject(String? id, String name) => _call('save_subject', {'id': id, 'name': name});
-
-  @override
-  Future<void> deleteSubject(String id) => _call('delete_subject', {'id': id});
-
-  @override
-  Future<List<Question>> questions({String? subjectId}) async =>
-      _list(await _call('questions', {'subject_id': subjectId})).map(Question.fromJson).toList();
+  Future<List<Question>> questions({String? subjectId, int? grade}) async =>
+      _list(await _call('questions', {'subject_id': subjectId, 'grade': grade})).map(Question.fromJson).toList();
 
   @override
   Future<void> saveQuestion(Question q) => _call('save_question', {'id': q.id, 'question': q.toJson()});
@@ -213,8 +221,20 @@ class HttpBackend extends ExamBackend {
   Future<void> deleteExam(String id) => _call('delete_exam', {'id': id});
 
   @override
-  Future<List<ResultRow>> results(String examId) async =>
-      _list(await _call('exam_results', {'exam_id': examId})).map(ResultRow.fromJson).toList();
+  Future<ExamResults> results(String examId) async =>
+      ExamResults.fromJson((await _call('exam_results', {'exam_id': examId}) as Map).cast<String, dynamic>());
+
+  @override
+  Future<({List<String> addresses, List<QrCard> cards})> qrCards(String classId, {String? userId}) async {
+    final res = await _call('qr_cards', {'class_id': classId, 'user_id': userId}) as Map;
+    return (
+      addresses: (res['addresses'] as List).cast<String>(),
+      cards: _list(res['cards']).map(QrCard.fromJson).toList(),
+    );
+  }
+
+  @override
+  Future<void> newQr(String userId) => _call('new_qr', {'id': userId});
 
   // ---------------------------------------------------------------- student
 

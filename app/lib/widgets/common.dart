@@ -2,9 +2,25 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/l10n.dart';
+import '../models.dart';
 import '../services/backend.dart';
+import 'background.dart';
 
 final dateTimeFormat = DateFormat('dd.MM.yyyy HH:mm');
+
+/// The name of a subject in the current language.
+String subjectName(BuildContext context, String? code, String name) => code == null ? name : context.t('subj.$code');
+
+/// Background and language pickers for app bars.
+class AppBarSettings extends StatelessWidget {
+  const AppBarSettings({super.key});
+
+  @override
+  Widget build(BuildContext context) => const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [BackgroundButton(), LanguageButton()],
+      );
+}
 
 /// Language picker for app bars.
 class LanguageButton extends StatelessWidget {
@@ -151,3 +167,7 @@ Future<DateTime?> pickDateTime(BuildContext context, DateTime initial) async {
 
 /// Formats a score without needless decimals: 7, 7.5.
 String fmtNum(num n) => n == n.roundToDouble() ? n.toInt().toString() : n.toStringAsFixed(1);
+
+/// "A, B" list of subject names.
+String subjectNames(BuildContext context, List<Subject> subjects) =>
+    subjects.map((s) => subjectName(context, s.code, s.name)).join(', ');

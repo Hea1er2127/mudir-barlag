@@ -45,12 +45,10 @@ class _ExamsScreenState extends State<ExamsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return AsyncView<(List<Exam>, List<Subject>)>(
+    return AsyncView<List<Exam>>(
       key: ValueKey(_version),
-      load: () async => (await backend.exams(), await backend.subjects()),
-      builder: (context, data, _) {
-        final (exams, subjects) = data;
-        final subjectName = {for (final s in subjects) s.id: s.name};
+      load: backend.exams,
+      builder: (context, exams, _) {
         return Scaffold(
           floatingActionButton: FloatingActionButton.extended(
               onPressed: _edit, icon: const Icon(Icons.add), label: Text(context.t('newExam'))),
@@ -73,7 +71,7 @@ class _ExamsScreenState extends State<ExamsScreen> {
                                 onPressed: () => _delete(e)),
                           ]),
                           Text([
-                            subjectName[e.subjectId] ?? '',
+                            subjectNames(context, e.subjects),
                             '${dateTimeFormat.format(e.startsAt)} – ${dateTimeFormat.format(e.endsAt)}',
                             context.t('minutes', {'n': e.durationMinutes}),
                             context.t('questionCount', {'n': e.questionIds.length}),

@@ -17,6 +17,8 @@ class RootGate extends StatefulWidget {
 class _RootGateState extends State<RootGate> {
   bool _connecting = true;
   bool _unreachable = false;
+  bool _askAddress = false;
+  bool _passwordChosen = false;
 
   @override
   void initState() {
@@ -41,15 +43,27 @@ class _RootGateState extends State<RootGate> {
     return ListenableBuilder(
       listenable: backend,
       builder: (context, _) {
-        if (backend.serverUrl == null || _unreachable) {
+        final noServer = backend.serverUrl == null || _unreachable;
+        if (noServer && (!canScan || _askAddress)) {
           return ServerScreen(
             unreachable: _unreachable,
-            onConnected: () => setState(() => _unreachable = false),
+            onConnected: () => setState(() {
+              // Asked for the address on the way to a password sign-in.
+              _passwordChosen = _askAddress || _passwordChosen;
+              _unreachable = _askAddress = false;
+            }),
           );
         }
-        if (backend.needsSetup) return const SetupScreen();
+        if (!noServer && backend.needsSetup) return const SetupScreen();
         final user = backend.currentUser;
-        if (user == null) return LoginScreen(onChangeServer: () => setState(() => _unreachable = true));
+        if (user == null) {
+          return LoginScreen(
+            unreachable: _unreachable,
+            startWithPassword: _passwordChosen,
+            onChangeServer: () => setState(() => _unreachable = _askAddress = true),
+            onSignedIn: () => setState(() => _unreachable = _askAddress = false),
+          );
+        }
         return user.role == 'admin' ? const AdminHome() : const StudentHome();
       },
     );

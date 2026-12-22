@@ -28,7 +28,8 @@ Future<void> main(List<String> args) async {
   }
 
   final db = openExamDatabase(opts['data'] as String);
-  final api = Api(ExamService(db));
+  final service = ExamService(db);
+  final api = Api(service);
 
   final cascade = Cascade().add((Request r) {
     if (r.url.pathSegments.isNotEmpty && r.url.pathSegments.first == 'api') return api.call(r);
@@ -44,11 +45,16 @@ Future<void> main(List<String> args) async {
   server.autoCompress = true;
 
   stdout.writeln('Mudir barlag exam server is running. Database: ${File(opts['data'] as String).absolute.path}');
+  final addresses = <String>[];
   for (final iface in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
     for (final addr in iface.addresses) {
+      addresses.add('http://${addr.address}:$port');
       stdout.writeln('  Server address for the app: ${addr.address}:$port   (${iface.name})');
     }
   }
+  // Home and school networks first, for the QR cards.
+  addresses.sort((a, b) => (a.startsWith('http://192.168.') ? 0 : 1) - (b.startsWith('http://192.168.') ? 0 : 1));
+  service.addresses = addresses;
   if (Directory(webDir).existsSync()) stdout.writeln('  Admin panel in a browser: http://localhost:$port');
   stdout.writeln('Press Ctrl+C to stop.');
 }

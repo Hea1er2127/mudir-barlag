@@ -6,6 +6,7 @@ import '../../models.dart';
 import '../../services/excel_service.dart';
 import '../../services/backend.dart';
 import '../../widgets/common.dart';
+import 'cards_dialog.dart';
 
 final _usernamePattern = RegExp(r'^[a-z0-9._-]{3,32}$');
 
@@ -99,6 +100,16 @@ class _StudentsScreenState extends State<StudentsScreen> {
     });
   }
 
+  Future<void> _newCard(Student s) async {
+    final ok = await confirmDialog(context, context.t('newCardConfirm', {'name': s.fullName}),
+        okLabel: context.t('newCard'));
+    if (!ok) return;
+    await _run(() async {
+      await backend.newQr(s.id);
+      if (mounted) showInfo(context, context.t('newCardDone'));
+    });
+  }
+
   Future<void> _delete(Student s) async {
     if (!await confirmDialog(context, context.t('confirmDelete', {'name': s.fullName}))) return;
     await _run(() => backend.deleteStudent(s.id));
@@ -111,6 +122,10 @@ class _StudentsScreenState extends State<StudentsScreen> {
       appBar: AppBar(
         title: Text('${widget.schoolClass.name} · ${context.t('students')}'),
         actions: [
+          IconButton(
+              tooltip: context.t('printCards'),
+              icon: const Icon(Icons.qr_code_2),
+              onPressed: _busy ? null : () => printCards(context, widget.schoolClass)),
           IconButton(
               tooltip: context.t('importStudents'), icon: const Icon(Icons.upload_file), onPressed: _busy ? null : _import),
         ],
@@ -133,11 +148,15 @@ class _StudentsScreenState extends State<StudentsScreen> {
                       onSelected: (v) => switch (v) {
                         'edit' => _rename(s),
                         'password' => _resetPassword(s),
+                        'card' => printCards(context, widget.schoolClass, userId: s.id),
+                        'newCard' => _newCard(s),
                         _ => _delete(s),
                       },
                       itemBuilder: (_) => [
                         PopupMenuItem(value: 'edit', child: Text(context.t('edit'))),
                         PopupMenuItem(value: 'password', child: Text(context.t('resetPassword'))),
+                        PopupMenuItem(value: 'card', child: Text(context.t('printCard'))),
+                        PopupMenuItem(value: 'newCard', child: Text(context.t('newCard'))),
                         PopupMenuItem(value: 'delete', child: Text(context.t('delete'))),
                       ],
                     ),

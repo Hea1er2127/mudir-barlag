@@ -45,11 +45,14 @@ abstract class ExamBackend extends ChangeNotifier {
 
   Future<void> setup({required String fullName, required String username, required String password});
   Future<void> signIn(String username, String password);
+
+  /// Signs a student in with their QR card, which also says where the server is.
+  Future<void> signInWithCard(String url, String token);
   Future<void> signOut();
 
   // admin
   Future<List<SchoolClass>> classes();
-  Future<void> saveClass(String? id, String name);
+  Future<void> saveClass(String? id, int grade, String letter);
   Future<void> deleteClass(String id);
   Future<List<Student>> students(String classId);
 
@@ -60,9 +63,7 @@ abstract class ExamBackend extends ChangeNotifier {
   Future<void> resetPassword(String userId, String password);
   Future<void> deleteStudent(String userId);
   Future<List<Subject>> subjects();
-  Future<void> saveSubject(String? id, String name);
-  Future<void> deleteSubject(String id);
-  Future<List<Question>> questions({String? subjectId});
+  Future<List<Question>> questions({String? subjectId, int? grade});
   Future<void> saveQuestion(Question q);
   Future<void> deleteQuestion(String id);
   Future<List<Exam>> exams();
@@ -71,7 +72,13 @@ abstract class ExamBackend extends ChangeNotifier {
   /// [flag] is `published` or `results_released`.
   Future<void> setExamFlag(String id, String flag, bool value);
   Future<void> deleteExam(String id);
-  Future<List<ResultRow>> results(String examId);
+  Future<ExamResults> results(String examId);
+
+  /// QR cards of a class (or one student), and the server's network addresses.
+  Future<({List<String> addresses, List<QrCard> cards})> qrCards(String classId, {String? userId});
+
+  /// Stops the student's old card from working.
+  Future<void> newQr(String userId);
 
   // student
   Future<List<StudentExam>> studentExams();

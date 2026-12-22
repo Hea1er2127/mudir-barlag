@@ -7,11 +7,12 @@ import '../../widgets/common.dart';
 
 /// Create or edit one question. Pops `true` when saved.
 class QuestionEditor extends StatefulWidget {
-  const QuestionEditor({super.key, required this.subjects, this.question, this.subjectId});
+  const QuestionEditor({super.key, required this.subjects, this.question, this.subjectId, this.grade});
 
   final List<Subject> subjects;
   final Question? question;
   final String? subjectId;
+  final int? grade;
 
   @override
   State<QuestionEditor> createState() => _QuestionEditorState();
@@ -20,6 +21,7 @@ class QuestionEditor extends StatefulWidget {
 class _QuestionEditorState extends State<QuestionEditor> {
   final _form = GlobalKey<FormState>();
   late String _subjectId;
+  int? _grade;
   late QuestionType _type;
   late final TextEditingController _body;
   late final TextEditingController _topic;
@@ -35,6 +37,7 @@ class _QuestionEditorState extends State<QuestionEditor> {
     super.initState();
     final q = widget.question;
     _subjectId = q?.subjectId ?? widget.subjectId ?? widget.subjects.first.id;
+    _grade = q == null ? widget.grade : q.grade;
     _type = q?.type ?? QuestionType.single;
     _body = TextEditingController(text: q?.body);
     _topic = TextEditingController(text: q?.topic);
@@ -81,6 +84,7 @@ class _QuestionEditorState extends State<QuestionEditor> {
       await backend.saveQuestion(Question(
         id: widget.question?.id,
         subjectId: _subjectId,
+        grade: _grade,
         topic: _topic.text.trim(),
         type: _type,
         body: _body.text.trim(),
@@ -121,8 +125,21 @@ class _QuestionEditorState extends State<QuestionEditor> {
                 DropdownButtonFormField<String>(
                   initialValue: _subjectId,
                   decoration: InputDecoration(labelText: context.t('subject')),
-                  items: [for (final s in widget.subjects) DropdownMenuItem(value: s.id, child: Text(s.name))],
+                  items: [
+                    for (final s in widget.subjects)
+                      DropdownMenuItem(value: s.id, child: Text(subjectName(context, s.code, s.name)))
+                  ],
                   onChanged: (v) => setState(() => _subjectId = v!),
+                ),
+                gap,
+                DropdownButtonFormField<int?>(
+                  initialValue: _grade,
+                  decoration: InputDecoration(labelText: context.t('grade')),
+                  items: [
+                    DropdownMenuItem(value: null, child: Text(context.t('anyGrade'))),
+                    for (final g in grades) DropdownMenuItem(value: g, child: Text(context.t('gradeN', {'n': g}))),
+                  ],
+                  onChanged: (v) => setState(() => _grade = v),
                 ),
                 gap,
                 TextFormField(controller: _topic, decoration: InputDecoration(labelText: context.t('topic'))),

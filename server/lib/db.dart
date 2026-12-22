@@ -1,25 +1,106 @@
+import 'dart:convert';
+
 import 'package:sqlite3/sqlite3.dart';
 
+import 'curriculum.dart';
+import 'passwords.dart';
+import 'seed/all.dart';
+import 'seed/seed.dart';
+
 /// Opens (and creates on first run) the exam database.
-Database openExamDatabase(String path) {
+///
+/// [seedQuestions] adds the ready-made question bank when the database is new
+/// or upgraded. It is done once, so questions a teacher deletes stay deleted.
+Database openExamDatabase(String path, {bool seedQuestions = true}) {
   final db = path == ':memory:' ? sqlite3.openInMemory() : sqlite3.open(path);
   db.execute('PRAGMA foreign_keys = ON;');
   db.execute('PRAGMA journal_mode = WAL;');
   db.execute('PRAGMA busy_timeout = 5000;');
-  _migrate(db);
+  _migrate(db, seedQuestions);
   return db;
 }
 
-void _migrate(Database db) {
+void _migrate(Database db, bool seedQuestions) {
   final version = db.select('PRAGMA user_version').first.columnAt(0) as int;
   if (version < 1) {
-    db.execute(_schemaV1);
+    db.execute(schemaV1ForTest);
     db.execute('PRAGMA user_version = 1;');
+  }
+  if (version < 2) {
+    db.execute('BEGIN');
+    try {
+      db.execute(_schemaV2);
+      _fillClassParts(db);
+      _addSubjects(db);
+      if (seedQuestions) _addQuestions(db);
+      db.execute('PRAGMA user_version = 2;');
+      db.execute('COMMIT');
+    } catch (_) {
+      db.execute('ROLLBACK');
+      rethrow;
+    }
   }
 }
 
+const _schemaV2 = '''
+ALTER TABLE classes ADD COLUMN grade INTEGER;
+ALTER TABLE classes ADD COLUMN letter TEXT;
+ALTER TABLE subjects ADD COLUMN code TEXT;
+CREATE UNIQUE INDEX subjects_code ON subjects (code);
+-- NULL grade: the question can be used in any grade.
+ALTER TABLE questions ADD COLUMN grade INTEGER;
+ALTER TABLE users ADD COLUMN qr_token TEXT;
+CREATE UNIQUE INDEX users_qr ON users (qr_token);
+''';
+
+/// Splits names such as "9A" that were typed before classes were picked.
+void _fillClassParts(Database db) {
+  final pattern = RegExp(r'^\s*(\d{1,2})\s*[-«"]?\s*(\S)\s*["»]?\s*$');
+  for (final r in db.select('SELECT id, name FROM classes')) {
+    final m = pattern.firstMatch(r['name'] as String);
+    if (m == null) continue;
+    final grade = int.parse(m.group(1)!);
+    final letter = m.group(2)!.toUpperCase();
+    if (grade >= minGrade && grade <= maxGrade && classLetters.contains(letter)) {
+      db.execute('UPDATE classes SET grade = ?, letter = ? WHERE id = ?', [grade, letter, r['id']]);
+    }
+  }
+}
+
+void _addSubjects(Database db) {
+  final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+  for (final s in builtInSubjects) {
+    // A subject typed by hand with the same name becomes the built-in one.
+    final same = db.select('SELECT id FROM subjects WHERE name = ?', [s.name]);
+    if (same.isNotEmpty) {
+      db.execute('UPDATE subjects SET code = ? WHERE id = ?', [s.code, same.first['id']]);
+    } else {
+      db.execute('INSERT INTO subjects (id, name, code, created_at) VALUES (?, ?, ?, ?)', [newId(), s.name, s.code, now]);
+    }
+  }
+}
+
+void _addQuestions(Database db) {
+  final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+  final insert = db.prepare('INSERT INTO questions (id, subject_id, topic, type, body, options, correct, points, '
+      'grade, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)');
+  var n = 0;
+  seedTexts.forEach((code, text) {
+    final subjectId = db.select('SELECT id FROM subjects WHERE code = ?', [code]).first['id'];
+    for (final q in parseSeed(text)) {
+      n++;
+      insert.execute([
+        newId(), subjectId, '', q.type, q.body, jsonEncode(q.options), jsonEncode(q.correct), q.grade,
+        now + n, now,
+      ]);
+    }
+  });
+  insert.close();
+}
+
 // Times are milliseconds since 1970 (UTC). JSON columns hold JSON text.
-const _schemaV1 = '''
+/// The first version's tables; public so the upgrade can be tested.
+const schemaV1ForTest = '''
 CREATE TABLE classes (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,

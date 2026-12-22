@@ -9,6 +9,8 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Scans your QR card to sign in.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connects to the school exam server on the local network.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

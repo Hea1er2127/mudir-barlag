@@ -17,8 +17,10 @@ server/   Exam server: a small Dart program and one database file (exams.db)
   grading. Students never receive the answer key.
 - The **admin panel** is the same app. Open the server's address in a browser
   on any computer in the school, or use the app on a phone or tablet.
-- **Students** use the Android app. The first time, they type the server's
-  address (for example `192.168.1.10`); the app remembers it.
+- **Students** use the Android app and scan their QR card. The card also holds
+  the server's address, so they type nothing. Username and password still work
+  as a second way in (then the address, for example `192.168.1.10`, is typed
+  once).
 - If Wi-Fi drops during an exam, answers stay on the phone and are sent when
   the connection is back.
 
@@ -49,6 +51,13 @@ school phones but not for Google Play.
 **Back up `exams.db`** regularly (copy it while the server is stopped). It
 holds all students, questions and results.
 
+## Updating from the first version
+
+Update the server and the phone app together. Back up `exams.db` first, and
+keep it next to the new server: it is upgraded on the first start, and the
+subjects and starter questions are added to it. Classes named like `9A` keep
+working; open and save any other class to give it a number and letter.
+
 ## Build the app
 
 Requires Flutter 3.50 or newer.
@@ -62,18 +71,34 @@ Requires Flutter 3.50 or newer.
 
 ## Using it
 
-**Admin:** classes and students (one by one, or an Excel file with columns
-full name, username, password), subjects, a question bank (multiple choice,
-true/false, short answer), exams (subject, classes, opening and closing time,
-time limit, shuffling, questions), results with the average and Excel export.
-"Visible to students" and "Results released" switches on each exam.
+**Admin:**
+- **Classes:** pick a number (3–12) and a Turkmen letter (A–L). Add students one
+  by one, or from an Excel file with columns full name, username, password.
+- **QR cards:** open a class and press the QR button to get a PDF, eight cards
+  to a page. "Replace QR card" on a student makes a lost card stop working.
+- **Subjects:** 15 are built in, each with its grades. They cannot be added or
+  removed.
+- **Question bank:** multiple choice, true/false, short answer. It starts with
+  10 questions per subject per grade (1,030 in all). Claude wrote them, not an
+  official textbook, so **teachers should check them** and edit as needed.
+- **Exams:** one or several subjects, classes of one grade, opening and closing
+  time, time limit, shuffling. "Visible to students" and "Results released"
+  switches on each exam.
+- **Results:** per student and per class, with marks, average, hil and ýetişik,
+  for each subject and the whole exam. Excel export has both sheets.
+
+**Marks:** 5 from 85%, 4 from 70%, 3 from 50%, otherwise 2 (`markFor` in
+`server/lib/curriculum.dart`). Hil is the share with 4 or 5, ýetişik the share
+with 3, 4 or 5, out of the students who took the exam.
+
+**Background:** the picture button at the top switches between school (the
+default), white and black.
 
 **Students:** a list of their exams, a countdown, answers saved as they go,
 resume if the app closes, automatic sending when time runs out, and their
 answers next to the correct ones once results are released.
 
-Everyone signs in with a username and password. Admins can reset a
-student's password.
+Admins can reset a student's password.
 
 ## Languages
 
@@ -96,7 +121,8 @@ on the internet later, or another backend can implement `ExamBackend`.
 
 - Server: in `server/`, `dart test` (sign in, roles, full exam, timer, time
   window, grading, restart).
-- App: in `app/`, `flutter test` (translations).
+- App: in `app/`, `flutter test` (translations, phone sign-in, class figures,
+  QR cards, Excel).
 
 Security note: the connection on the school network is plain HTTP, not
 encrypted. That is fine on a closed school Wi-Fi; add HTTPS before putting the

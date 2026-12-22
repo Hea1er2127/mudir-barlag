@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:sqlite3/sqlite3.dart';
 
+import 'curriculum.dart';
 import 'passwords.dart';
 
 /// An error sent back to the app as `{"error": code}`.
@@ -42,6 +43,10 @@ class ExamService {
         _random = random ?? Random();
 
   final Database db;
+
+  /// Addresses phones can use to reach this server, for the QR cards.
+  List<String> addresses = const [];
+
   final DateTime Function() _clock;
   final Random _random;
 
@@ -107,6 +112,45 @@ class ExamService {
     return _startSession(rows.first['id'] as String);
   }
 
+  /// Sign in with the token on a student's QR card.
+  Map<String, Object?> loginQr(Map<String, dynamic> a) {
+    final token = a['token'] as String? ?? '';
+    final rows = token.isEmpty
+        ? null
+        : db.select("SELECT id FROM users WHERE qr_token = ? AND role = 'student'", [token]);
+    if (rows == null || rows.isEmpty) throw ApiException('bad_qr', 401);
+    return _startSession(rows.first['id'] as String);
+  }
+
+  /// Name cards for a class. Creates the QR token of students who have none.
+  Map<String, Object?> qrCards(Map<String, dynamic> a) {
+    final classId = _str(a, 'class_id');
+    final only = a['user_id'] as String?;
+    return _tx(() {
+      final rows = db.select(
+          "SELECT id, full_name, username, qr_token FROM users WHERE class_id = ? AND role = 'student' "
+          'ORDER BY full_name', [classId]);
+      final cards = <Map<String, Object?>>[];
+      for (final r in rows) {
+        if (only != null && r['id'] != only) continue;
+        var token = r['qr_token'] as String?;
+        if (token == null) {
+          token = randomToken();
+          db.execute('UPDATE users SET qr_token = ? WHERE id = ?', [token, r['id']]);
+        }
+        cards.add({'full_name': r['full_name'], 'username': r['username'], 'token': token});
+      }
+      return {'addresses': addresses, 'cards': cards};
+    });
+  }
+
+  /// Makes a lost card stop working. The next print gets a new code.
+  void newQr(Map<String, dynamic> a) {
+    final id = _str(a, 'id');
+    _write('UPDATE users SET qr_token = NULL WHERE id = ?', [id]);
+    _write('DELETE FROM sessions WHERE user_id = ?', [id]);
+  }
+
   Map<String, Object?> _startSession(String userId) {
     final token = randomToken();
     db.execute('INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)', [token, userId, _now]);
@@ -145,18 +189,30 @@ class ExamService {
   // ------------------------------------------------------------------ classes and students
 
   List<Map<String, Object?>> classes() => db
-      .select('''SELECT c.id, c.name,
+      .select('''SELECT c.id, c.name, c.grade, c.letter,
                  (SELECT count(*) FROM users u WHERE u.class_id = c.id AND u.role = 'student') AS student_count
-               FROM classes c ORDER BY c.name''')
-      .map((r) => {'id': r['id'], 'name': r['name'], 'student_count': r['student_count']})
+               FROM classes c ORDER BY c.grade, c.name''')
+      .map((r) => {
+            'id': r['id'],
+            'name': r['name'],
+            'grade': r['grade'],
+            'letter': r['letter'],
+            'student_count': r['student_count'],
+          })
       .toList();
 
+  /// A class is picked, not typed: grade 3 to 12 and a letter A to L.
   void saveClass(Map<String, dynamic> a) {
-    final name = _str(a, 'name');
+    final grade = a['grade'], letter = a['letter'];
+    if (grade is! int || grade < minGrade || grade > maxGrade || !classLetters.contains(letter)) {
+      throw ApiException('bad_class');
+    }
+    final name = '$grade$letter';
     final id = a['id'] as String?;
     id == null
-        ? _write('INSERT INTO classes (id, name, created_at) VALUES (?, ?, ?)', [newId(), name, _now])
-        : _write('UPDATE classes SET name = ? WHERE id = ?', [name, id]);
+        ? _write('INSERT INTO classes (id, name, grade, letter, created_at) VALUES (?, ?, ?, ?, ?)',
+            [newId(), name, grade, letter, _now])
+        : _write('UPDATE classes SET name = ?, grade = ?, letter = ? WHERE id = ?', [name, grade, letter, id]);
   }
 
   void deleteClass(Map<String, dynamic> a) => _write('DELETE FROM classes WHERE id = ?', [_str(a, 'id')]);
@@ -198,18 +254,23 @@ class ExamService {
 
   // ------------------------------------------------------------------ subjects and questions
 
-  List<Map<String, Object?>> subjects() =>
-      db.select('SELECT id, name FROM subjects ORDER BY name').map((r) => {'id': r['id'], 'name': r['name']}).toList();
-
-  void saveSubject(Map<String, dynamic> a) {
-    final name = _str(a, 'name');
-    final id = a['id'] as String?;
-    id == null
-        ? _write('INSERT INTO subjects (id, name, created_at) VALUES (?, ?, ?)', [newId(), name, _now])
-        : _write('UPDATE subjects SET name = ? WHERE id = ?', [name, id]);
+  /// The built-in subjects (and any typed in before they were built in).
+  List<Map<String, Object?>> subjects() {
+    final order = {for (var i = 0; i < builtInSubjects.length; i++) builtInSubjects[i].code: i};
+    final list = db.select('SELECT id, name, code FROM subjects').map((r) {
+      final i = order[r['code']];
+      final b = i == null ? null : builtInSubjects[i];
+      return {
+        'id': r['id'],
+        'name': r['name'],
+        'code': r['code'],
+        'from_grade': b?.fromGrade ?? minGrade,
+        'to_grade': b?.toGrade ?? maxGrade,
+      };
+    }).toList();
+    list.sort((x, y) => (order[x['code']] ?? 999).compareTo(order[y['code']] ?? 999));
+    return list;
   }
-
-  void deleteSubject(Map<String, dynamic> a) => _write('DELETE FROM subjects WHERE id = ?', [_str(a, 'id')]);
 
   static Map<String, Object?> _questionJson(Row r) => {
         'id': r['id'],
@@ -220,14 +281,24 @@ class ExamService {
         'options': jsonDecode(r['options'] as String),
         'correct': jsonDecode(r['correct'] as String),
         'points': r['points'],
+        'grade': r['grade'],
       };
 
+  /// Optionally filtered by subject and grade. Questions without a grade
+  /// belong to every grade.
   List<Map<String, Object?>> questions(Map<String, dynamic> a) {
-    final subjectId = a['subject_id'] as String?;
-    final rows = subjectId == null
-        ? db.select('SELECT * FROM questions ORDER BY topic, created_at')
-        : db.select('SELECT * FROM questions WHERE subject_id = ? ORDER BY topic, created_at', [subjectId]);
-    return rows.map(_questionJson).toList();
+    final where = <String>[];
+    final params = <Object?>[];
+    if (a['subject_id'] is String) {
+      where.add('subject_id = ?');
+      params.add(a['subject_id']);
+    }
+    if (a['grade'] is int) {
+      where.add('(grade = ? OR grade IS NULL)');
+      params.add(a['grade']);
+    }
+    final filter = where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}';
+    return db.select('SELECT * FROM questions $filter ORDER BY grade, created_at', params).map(_questionJson).toList();
   }
 
   void saveQuestion(Map<String, dynamic> a) {
@@ -242,19 +313,21 @@ class ExamService {
       _ => false,
     };
     final points = q['points'];
-    if (!valid || points is! num || points <= 0) throw ApiException('bad_question');
+    final grade = q['grade'];
+    final gradeOk = grade == null || (grade is int && grade >= minGrade && grade <= maxGrade);
+    if (!valid || !gradeOk || points is! num || points <= 0) throw ApiException('bad_question');
 
     final params = [
       _str(q, 'subject_id'), '${q['topic'] ?? ''}'.trim(), type, _str(q, 'body'),
-      jsonEncode(type == 'single' ? options : const []), jsonEncode(correct), points, _now,
+      jsonEncode(type == 'single' ? options : const []), jsonEncode(correct), points, grade, _now,
     ];
     final id = a['id'] as String? ?? q['id'] as String?;
     if (id == null) {
-      _write('''INSERT INTO questions (subject_id, topic, type, body, options, correct, points, updated_at, created_at, id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''', [...params, _now, newId()]);
+      _write('''INSERT INTO questions (subject_id, topic, type, body, options, correct, points, grade, updated_at, created_at, id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''', [...params, _now, newId()]);
     } else {
       _write('''UPDATE questions SET subject_id = ?, topic = ?, type = ?, body = ?, options = ?, correct = ?,
-                points = ?, updated_at = ? WHERE id = ?''', [...params, id]);
+                points = ?, grade = ?, updated_at = ? WHERE id = ?''', [...params, id]);
     }
   }
 
@@ -271,12 +344,13 @@ class ExamService {
     for (final r in db.select('SELECT exam_id, question_id, position FROM exam_questions ORDER BY position')) {
       (questions[r['exam_id'] as String] ??= []).add({'question_id': r['question_id'], 'position': r['position']});
     }
+    final subjects = _examSubjects();
     return db.select('SELECT * FROM exams ORDER BY starts_at DESC').map((r) {
       final id = r['id'] as String;
       return {
         'id': id,
         'title': r['title'],
-        'subject_id': r['subject_id'],
+        'subjects': subjects[id] ?? [],
         'starts_at': _iso(r['starts_at']),
         'ends_at': _iso(r['ends_at']),
         'duration_minutes': r['duration_minutes'],
@@ -290,14 +364,36 @@ class ExamService {
     }).toList();
   }
 
+  /// Subjects of each exam, in the order of its questions.
+  Map<String, List<Map<String, Object?>>> _examSubjects() {
+    final out = <String, List<Map<String, Object?>>>{};
+    final rows = db.select('''SELECT eq.exam_id, s.id, s.code, s.name
+        FROM exam_questions eq JOIN questions q ON q.id = eq.question_id JOIN subjects s ON s.id = q.subject_id
+        ORDER BY eq.exam_id, eq.position''');
+    for (final r in rows) {
+      final list = out[r['exam_id'] as String] ??= [];
+      if (!list.any((s) => s['id'] == r['id'])) list.add({'id': r['id'], 'code': r['code'], 'name': r['name']});
+    }
+    return out;
+  }
+
   Map<String, Object?> saveExam(Map<String, dynamic> a) {
     final e = (a['exam'] as Map).cast<String, dynamic>();
     final starts = _ms(e['starts_at']), ends = _ms(e['ends_at']);
     final duration = e['duration_minutes'];
     if (ends <= starts || duration is! int || duration <= 0) throw ApiException('bad_exam');
     bool flag(String k, bool d) => e[k] is bool ? e[k] as bool : d;
+    final classIds = (e['class_ids'] as List? ?? []).cast<String>();
+    final questionIds = (e['question_ids'] as List? ?? []).cast<String>();
+    if (classIds.isEmpty || questionIds.isEmpty) throw ApiException('bad_exam');
+    String marks(List<Object?> l) => List.filled(l.length, '?').join(',');
+    final grades = db
+        .select('SELECT DISTINCT grade FROM classes WHERE id IN (${marks(classIds)}) AND grade IS NOT NULL', classIds);
+    if (grades.length > 1) throw ApiException('mixed_grades');
+    final first = db.select('SELECT subject_id FROM questions WHERE id = ?', [questionIds.first]);
+    if (first.isEmpty) throw ApiException('bad_exam');
     final params = [
-      _str(e, 'title'), _str(e, 'subject_id'), starts, ends, duration,
+      _str(e, 'title'), first.first['subject_id'], starts, ends, duration,
       flag('shuffle_questions', true) ? 1 : 0, flag('shuffle_options', true) ? 1 : 0,
       flag('published', false) ? 1 : 0, flag('results_released', false) ? 1 : 0,
     ];
@@ -315,12 +411,11 @@ class ExamService {
         db.execute('DELETE FROM exam_classes WHERE exam_id = ?', [id]);
         db.execute('DELETE FROM exam_questions WHERE exam_id = ?', [id]);
       }
-      for (final c in (e['class_ids'] as List? ?? [])) {
+      for (final c in classIds) {
         _write('INSERT INTO exam_classes (exam_id, class_id) VALUES (?, ?)', [id, c]);
       }
-      final qs = (e['question_ids'] as List? ?? []);
-      for (var i = 0; i < qs.length; i++) {
-        _write('INSERT INTO exam_questions (exam_id, question_id, position) VALUES (?, ?, ?)', [id, qs[i], i]);
+      for (var i = 0; i < questionIds.length; i++) {
+        _write('INSERT INTO exam_questions (exam_id, question_id, position) VALUES (?, ?, ?)', [id, questionIds[i], i]);
       }
       return {'id': id};
     });
@@ -334,33 +429,60 @@ class ExamService {
 
   void deleteExam(Map<String, dynamic> a) => _write('DELETE FROM exams WHERE id = ?', [_str(a, 'id')]);
 
-  /// One row per student in the exam's classes, whether they took it or not.
-  List<Map<String, Object?>> examResults(Map<String, dynamic> a) {
+  /// One row per student in the exam's classes, whether they took it or not,
+  /// with the score of each subject for those who finished.
+  Map<String, Object?> examResults(Map<String, dynamic> a) {
     final examId = _str(a, 'exam_id');
     _closeExpired('exam_id = ?', [examId]);
-    return db.select('''
+    final rows = db.select('''
       SELECT u.id, u.full_name, u.username, c.name AS class_name,
-        a.id AS attempt_id, a.submitted_at, a.started_at, a.score, a.max_score
+        a.id AS attempt_id, a.submitted_at, a.started_at, a.score, a.max_score, a.question_order
       FROM exam_classes ec
       JOIN users u ON u.class_id = ec.class_id AND u.role = 'student'
       JOIN classes c ON c.id = u.class_id
       LEFT JOIN attempts a ON a.exam_id = ec.exam_id AND a.student_id = u.id
       WHERE ec.exam_id = ?
-      ORDER BY c.name, u.full_name''', [examId]).map((r) => {
-          'student_id': r['id'],
-          'full_name': r['full_name'],
-          'username': r['username'],
-          'class_name': r['class_name'],
-          'status': r['submitted_at'] != null
-              ? 'finished'
-              : r['attempt_id'] != null
-                  ? 'in_progress'
-                  : 'not_started',
-          'score': r['score'],
-          'max_score': r['max_score'],
-          'started_at': _iso(r['started_at']),
-          'submitted_at': _iso(r['submitted_at']),
-        }).toList();
+      ORDER BY c.grade, c.name, u.full_name''', [examId]).map((r) {
+      final finished = r['submitted_at'] != null;
+      return {
+        'student_id': r['id'],
+        'full_name': r['full_name'],
+        'username': r['username'],
+        'class_name': r['class_name'],
+        'status': finished
+            ? 'finished'
+            : r['attempt_id'] != null
+                ? 'in_progress'
+                : 'not_started',
+        'score': r['score'],
+        'max_score': r['max_score'],
+        'mark': finished ? markFor(r['score'] as num? ?? 0, r['max_score'] as num? ?? 0) : null,
+        'subject_scores': finished ? _subjectScores(r['attempt_id'] as String, r['question_order'] as String) : null,
+        'started_at': _iso(r['started_at']),
+        'submitted_at': _iso(r['submitted_at']),
+      };
+    }).toList();
+    return {'subjects': _examSubjects()[examId] ?? [], 'rows': rows};
+  }
+
+  /// {subject id: [score, max score, mark]} of one attempt.
+  Map<String, List<num>> _subjectScores(String attemptId, String questionOrder) {
+    final got = {
+      for (final r in db.select('SELECT question_id, points_awarded FROM answers WHERE attempt_id = ?', [attemptId]))
+        r['question_id'] as String: r['points_awarded'] as num? ?? 0
+    };
+    final out = <String, List<num>>{};
+    for (final qid in (jsonDecode(questionOrder) as List).cast<String>()) {
+      final q = db.select('SELECT subject_id, points FROM questions WHERE id = ?', [qid]);
+      if (q.isEmpty) continue;
+      final sum = out[q.first['subject_id'] as String] ??= [0, 0];
+      sum[0] += got[qid] ?? 0;
+      sum[1] += q.first['points'] as num;
+    }
+    for (final sum in out.values) {
+      sum.add(markFor(sum[0], sum[1]));
+    }
+    return out;
   }
 
   // ------------------------------------------------------------------ grading
@@ -416,13 +538,13 @@ class ExamService {
   List<Map<String, Object?>> studentExams(User me) {
     _closeExpired('student_id = ?', [me.id]);
     final now = _now;
+    final subjects = _examSubjects();
     return db.select('''
-      SELECT e.*, s.name AS subject,
+      SELECT e.*,
         (SELECT count(*) FROM exam_questions eq WHERE eq.exam_id = e.id) AS question_count,
         a.id AS attempt_id, a.submitted_at, a.score, a.max_score
       FROM exams e
       JOIN exam_classes ec ON ec.exam_id = e.id AND ec.class_id = ?
-      JOIN subjects s ON s.id = e.subject_id
       LEFT JOIN attempts a ON a.exam_id = e.id AND a.student_id = ?
       WHERE e.published = 1
       ORDER BY e.starts_at DESC''', [me.classId, me.id]).map((r) {
@@ -430,7 +552,7 @@ class ExamService {
       return {
         'exam_id': r['id'],
         'title': r['title'],
-        'subject': r['subject'],
+        'subjects': subjects[r['id']] ?? [],
         'starts_at': _iso(r['starts_at']),
         'ends_at': _iso(r['ends_at']),
         'duration_minutes': r['duration_minutes'],
@@ -474,12 +596,20 @@ class ExamService {
       } else {
         if (now < (e['starts_at'] as int)) return {'status': 'not_started'};
         if (now > (e['ends_at'] as int)) return {'status': 'closed'};
-        final order = db
-            .select('SELECT question_id FROM exam_questions WHERE exam_id = ? ORDER BY position', [examId])
-            .map((r) => r['question_id'] as String)
-            .toList();
+        // Questions of one subject stay together; shuffling is within a subject.
+        final bySubject = <String, List<String>>{};
+        for (final r in db.select(
+            'SELECT eq.question_id, q.subject_id FROM exam_questions eq JOIN questions q ON q.id = eq.question_id '
+            'WHERE eq.exam_id = ? ORDER BY eq.position', [examId])) {
+          (bySubject[r['subject_id'] as String] ??= []).add(r['question_id'] as String);
+        }
+        if (e['shuffle_questions'] == 1) {
+          for (final list in bySubject.values) {
+            list.shuffle(_random);
+          }
+        }
+        final order = bySubject.values.expand((l) => l).toList();
         if (order.isEmpty) return {'status': 'no_questions'};
-        if (e['shuffle_questions'] == 1) order.shuffle(_random);
         final optionOrders = <String, List<int>>{};
         if (e['shuffle_options'] == 1) {
           for (final qid in order) {
@@ -502,7 +632,9 @@ class ExamService {
       final optionOrders = (jsonDecode(attempt['option_orders'] as String) as Map).cast<String, dynamic>();
       final questions = <Map<String, Object?>>[];
       for (final qid in order) {
-        final rows = db.select('SELECT * FROM questions WHERE id = ?', [qid]);
+        final rows = db.select(
+            'SELECT q.*, s.code AS subject_code, s.name AS subject_name FROM questions q '
+            'JOIN subjects s ON s.id = q.subject_id WHERE q.id = ?', [qid]);
         if (rows.isEmpty) continue;
         final q = rows.first;
         final options = jsonDecode(q['options'] as String) as List;
@@ -513,6 +645,8 @@ class ExamService {
           'type': q['type'],
           'body': q['body'],
           'points': q['points'],
+          'subject_code': q['subject_code'],
+          'subject_name': q['subject_name'],
           'options': q['type'] == 'single' ? [for (final i in perm) {'i': i, 'text': options[i]}] : null,
           'answer': ans.isEmpty || ans.first['answer'] == null ? null : jsonDecode(ans.first['answer'] as String),
         });

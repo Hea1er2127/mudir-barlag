@@ -1,8 +1,15 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/l10n.dart';
 import '../services/backend.dart';
 import '../widgets/common.dart';
+import 'scan_screen.dart';
+
+/// QR sign-in needs the camera of a phone; browsers block it on a plain
+/// local network.
+bool get canScan =>
+    !kIsWeb && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
 
 /// Shared layout for the screens before signing in.
 class _AuthPage extends StatelessWidget {
@@ -13,7 +20,7 @@ class _AuthPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(actions: const [LanguageButton()]),
+      appBar: AppBar(actions: const [AppBarSettings()]),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -47,6 +54,7 @@ String authError(BuildContext context, Object e) {
     'bad_username' => context.t('usernameRule'),
     'short_password' => context.t('passwordRule'),
     'username_taken' => context.t('usernameTaken'),
+    'bad_qr' => context.t('badQr'),
     _ => context.t('errorGeneric', {'error': code}),
   };
 }
@@ -187,9 +195,15 @@ class _SetupScreenState extends State<SetupScreen> {
   }
 }
 
+/// On phones the main way in is the QR card; username and password are the
+/// second. The server may still be unknown: the card carries its address.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.onChangeServer});
+  const LoginScreen({super.key, required this.onChangeServer, required this.onSignedIn,
+      this.unreachable = false, this.startWithPassword = false});
   final VoidCallback onChangeServer;
+  final VoidCallback onSignedIn;
+  final bool unreachable;
+  final bool startWithPassword;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -200,7 +214,34 @@ class _LoginScreenState extends State<LoginScreen> {
   final _login = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
+  late bool _showPassword = !canScan || widget.startWithPassword;
   String? _error;
+
+  Future<void> _scan() async {
+    final card = await Navigator.push<({String url, String token})>(
+        context, MaterialPageRoute(builder: (_) => const ScanScreen()));
+    if (card == null || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await backend.signInWithCard(card.url, card.token);
+      widget.onSignedIn();
+    } catch (e) {
+      if (mounted) setState(() => _error = authError(context, e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _usePassword() {
+    if (backend.serverUrl == null || widget.unreachable) {
+      widget.onChangeServer();
+    } else {
+      setState(() => _showPassword = true);
+    }
+  }
 
   Future<void> _submit() async {
     if (!_form.currentState!.validate()) return;
@@ -210,6 +251,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
     try {
       await backend.signIn(_login.text, _password.text);
+      widget.onSignedIn();
     } catch (e) {
       if (mounted) setState(() => _error = authError(context, e));
     } finally {
@@ -221,6 +263,22 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     String? req(String? v) => (v == null || v.trim().isEmpty) ? context.t('required') : null;
     return _AuthPage(children: [
+      if (canScan) ...[
+        SizedBox(
+          height: 64,
+          child: FilledButton.icon(
+            onPressed: _busy ? null : _scan,
+            icon: const Icon(Icons.qr_code_scanner, size: 32),
+            label: Text(context.t('scanQr'), style: const TextStyle(fontSize: 18)),
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (!_showPassword) ...[
+          OutlinedButton(onPressed: _busy ? null : _usePassword, child: Text(context.t('passwordSignIn'))),
+          _errorText(context, _error ?? (widget.unreachable && backend.serverUrl != null ? context.t('cannotReachServer') : null)),
+        ],
+      ],
+      if (_showPassword) ...[
       Form(
         key: _form,
         child: Column(children: [
@@ -243,7 +301,9 @@ class _LoginScreenState extends State<LoginScreen> {
       _errorText(context, _error),
       const SizedBox(height: 24),
       _busyButton(context, busy: _busy, label: context.t('signIn'), onPressed: _submit),
+      ],
       const SizedBox(height: 8),
+      if (_showPassword || backend.serverUrl != null)
       TextButton(
         onPressed: widget.onChangeServer,
         child: Text('${context.t('serverAddress')}: ${backend.serverUrl ?? ''}'),

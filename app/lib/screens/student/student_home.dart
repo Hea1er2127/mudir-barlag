@@ -35,7 +35,7 @@ class _StudentHomeState extends State<StudentHome> {
       appBar: AppBar(
         title: Text(context.t('myExams')),
         actions: [
-          const LanguageButton(),
+          const AppBarSettings(),
           IconButton(tooltip: context.t('signOut'), icon: const Icon(Icons.logout), onPressed: backend.signOut),
         ],
       ),
@@ -93,7 +93,7 @@ class _ExamCard extends StatelessWidget {
               side: BorderSide(color: color),
             ),
           ]),
-          Text('${e.subject} · ${context.t('questionCount', {'n': e.questionCount})} · '
+          Text('${subjectNames(context, e.subjects)} · ${context.t('questionCount', {'n': e.questionCount})} · '
               '${context.t('minutes', {'n': e.durationMinutes})}'),
           const SizedBox(height: 4),
           Text(e.status == 'upcoming'

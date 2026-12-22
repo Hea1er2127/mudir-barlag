@@ -2,8 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
 import '../../models.dart';
-import '../../services/excel_service.dart';
 import '../../services/backend.dart';
+import '../../services/class_table.dart';
+import '../../services/excel_service.dart';
 import '../../widgets/common.dart';
 
 class ResultsScreen extends StatelessWidget {
@@ -12,26 +13,39 @@ class ResultsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AsyncView<List<ResultRow>>(
+    return AsyncView<ExamResults>(
       load: () => backend.results(exam.id!),
-      builder: (context, rows, reload) {
-        final finished = rows.where((r) => r.percent != null).toList();
-        final avg = finished.isEmpty
-            ? null
-            : finished.map((r) => r.percent!).reduce((a, b) => a + b) / finished.length;
+      builder: (context, results, reload) {
+        final rows = results.rows;
+        final several = results.subjects.length > 1;
+        String tr(String k) => context.t(k);
 
         Future<void> export() async {
           try {
             final path = await ExcelService.exportResults(
               examTitle: exam.title,
-              rows: rows,
+              results: results,
               t: (k) => context.t(k),
             );
-            if (context.mounted) showInfo(context, context.t('exported', {'file': path}));
+            if (path != null && context.mounted) showInfo(context, context.t('exported', {'file': path}));
           } catch (e) {
             if (context.mounted) showError(context, e);
           }
         }
+
+        final heading = Theme.of(context).textTheme.titleMedium;
+        Widget table(List<String> header, List<List<String>> data) => Card(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: DataTable(
+                  columnSpacing: 24,
+                  columns: [for (final h in header) DataColumn(label: Text(h))],
+                  rows: [
+                    for (final r in data) DataRow(cells: [for (final c in r) DataCell(Text(c))])
+                  ],
+                ),
+              ),
+            );
 
         return Scaffold(
           appBar: AppBar(
@@ -42,36 +56,43 @@ class ResultsScreen extends StatelessWidget {
             ],
           ),
           body: ListView(padding: const EdgeInsets.all(12), children: [
-            if (avg != null)
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Text(context.t('average', {'value': '${avg.toStringAsFixed(1)}%'}),
-                    style: Theme.of(context).textTheme.titleMedium),
-              ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(columns: [
-                DataColumn(label: Text(context.t('fullName'))),
-                DataColumn(label: Text(context.t('class'))),
-                DataColumn(label: Text(context.t('score')), numeric: true),
-                DataColumn(label: Text(context.t('percent')), numeric: true),
-                DataColumn(label: Text(context.t('submittedAt'))),
-              ], rows: [
+            Padding(padding: const EdgeInsets.all(8), child: Text(tr('classResults'), style: heading)),
+            table(
+              classTableHeader(tr),
+              classTableRows(results, tr, (s) => subjectName(context, s.code, s.name)),
+            ),
+            const SizedBox(height: 16),
+            Padding(padding: const EdgeInsets.all(8), child: Text(tr('studentResults'), style: heading)),
+            table(
+              [
+                tr('fullName'),
+                tr('class'),
+                if (several)
+                  for (final s in results.subjects) subjectName(context, s.code, s.name),
+                tr('score'),
+                tr('percent'),
+                tr('mark'),
+                tr('submittedAt'),
+              ],
+              [
                 for (final r in rows)
-                  DataRow(cells: [
-                    DataCell(Text(r.fullName)),
-                    DataCell(Text(r.className)),
-                    DataCell(Text(r.score == null
-                        ? context.t('status.${r.status}')
-                        : '${fmtNum(r.score!)} / ${fmtNum(r.maxScore ?? 0)}')),
-                    DataCell(Text(r.percent == null ? '' : r.percent!.toStringAsFixed(0))),
-                    DataCell(Text(r.submittedAt == null ? '' : dateTimeFormat.format(r.submittedAt!))),
-                  ]),
-              ]),
+                  [
+                    r.fullName,
+                    r.className,
+                    if (several)
+                      for (final s in results.subjects) _subjectCell(r.subjectScores[s.id]),
+                    r.score == null ? tr('status.${r.status}') : '${fmtNum(r.score!)} / ${fmtNum(r.maxScore ?? 0)}',
+                    r.percent == null ? '' : r.percent!.toStringAsFixed(0),
+                    r.mark == null ? '' : '${r.mark}',
+                    r.submittedAt == null ? '' : dateTimeFormat.format(r.submittedAt!),
+                  ],
+              ],
             ),
           ]),
         );
       },
     );
   }
+
+  static String _subjectCell(SubjectScore? s) => s == null ? '' : '${fmtNum(s.score)} / ${fmtNum(s.max)} (${s.mark})';
 }
