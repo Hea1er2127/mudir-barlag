@@ -151,6 +151,43 @@ class ExamService {
     _write('DELETE FROM sessions WHERE user_id = ?', [id]);
   }
 
+  // ----------------------------------------------------------------- settings
+
+  /// Changes the signed in admin's password and signs out their other devices.
+  void changePassword(User me, String token, Map<String, dynamic> a) {
+    final hash = db.select('SELECT password_hash FROM users WHERE id = ?', [me.id]).first['password_hash'] as String;
+    if (!verifyPassword(a['old_password'] as String? ?? '', hash)) throw ApiException('wrong_password');
+    final password = a['new_password'];
+    if (password is! String || password.length < 6) throw ApiException('weak_password');
+    _tx(() {
+      db.execute('UPDATE users SET password_hash = ? WHERE id = ?', [hashPassword(password), me.id]);
+      db.execute('DELETE FROM sessions WHERE user_id = ? AND token != ?', [me.id, token]);
+    });
+  }
+
+  MarkLimits _limits() {
+    final rows = db.select("SELECT value FROM settings WHERE key = 'mark_limits'");
+    if (rows.isEmpty) return defaultMarkLimits;
+    final j = jsonDecode(rows.first['value'] as String) as Map;
+    return (five: j['five'] as int, four: j['four'] as int, three: j['three'] as int);
+  }
+
+  Map<String, Object?> markLimits() {
+    final l = _limits();
+    return {'five': l.five, 'four': l.four, 'three': l.three};
+  }
+
+  /// Marks are worked out when results are shown, so this applies to past
+  /// exams too.
+  void saveMarkLimits(Map<String, dynamic> a) {
+    final five = a['five'], four = a['four'], three = a['three'];
+    if (five is! int || four is! int || three is! int || !(100 >= five && five > four && four > three && three > 0)) {
+      throw ApiException('bad_limits');
+    }
+    _write("INSERT OR REPLACE INTO settings (key, value) VALUES ('mark_limits', ?)",
+        [jsonEncode({'five': five, 'four': four, 'three': three})]);
+  }
+
   Map<String, Object?> _startSession(String userId) {
     final token = randomToken();
     db.execute('INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)', [token, userId, _now]);
@@ -434,6 +471,7 @@ class ExamService {
   Map<String, Object?> examResults(Map<String, dynamic> a) {
     final examId = _str(a, 'exam_id');
     _closeExpired('exam_id = ?', [examId]);
+    final limits = _limits();
     final rows = db.select('''
       SELECT u.id, u.full_name, u.username, c.name AS class_name,
         a.id AS attempt_id, a.submitted_at, a.started_at, a.score, a.max_score, a.question_order
@@ -446,6 +484,7 @@ class ExamService {
       final finished = r['submitted_at'] != null;
       return {
         'student_id': r['id'],
+        'attempt_id': finished ? r['attempt_id'] : null,
         'full_name': r['full_name'],
         'username': r['username'],
         'class_name': r['class_name'],
@@ -456,8 +495,9 @@ class ExamService {
                 : 'not_started',
         'score': r['score'],
         'max_score': r['max_score'],
-        'mark': finished ? markFor(r['score'] as num? ?? 0, r['max_score'] as num? ?? 0) : null,
-        'subject_scores': finished ? _subjectScores(r['attempt_id'] as String, r['question_order'] as String) : null,
+        'mark': finished ? markFor(r['score'] as num? ?? 0, r['max_score'] as num? ?? 0, limits) : null,
+        'subject_scores':
+            finished ? _subjectScores(r['attempt_id'] as String, r['question_order'] as String, limits) : null,
         'started_at': _iso(r['started_at']),
         'submitted_at': _iso(r['submitted_at']),
       };
@@ -466,7 +506,7 @@ class ExamService {
   }
 
   /// {subject id: [score, max score, mark]} of one attempt.
-  Map<String, List<num>> _subjectScores(String attemptId, String questionOrder) {
+  Map<String, List<num>> _subjectScores(String attemptId, String questionOrder, MarkLimits limits) {
     final got = {
       for (final r in db.select('SELECT question_id, points_awarded FROM answers WHERE attempt_id = ?', [attemptId]))
         r['question_id'] as String: r['points_awarded'] as num? ?? 0
@@ -480,7 +520,7 @@ class ExamService {
       sum[1] += q.first['points'] as num;
     }
     for (final sum in out.values) {
-      sum.add(markFor(sum[0], sum[1]));
+      sum.add(markFor(sum[0], sum[1], limits));
     }
     return out;
   }
@@ -675,6 +715,13 @@ class ExamService {
       final answers = (a['answers'] as Map? ?? {}).cast<String, Object?>();
       answers.forEach((qid, value) {
         if (!order.contains(qid)) return;
+        // A picked option is final; only written answers can be edited.
+        final q = db.select('SELECT type FROM questions WHERE id = ?', [qid]);
+        if (q.isNotEmpty && q.first['type'] != 'short') {
+          if (value == null) return;
+          final old = db.select('SELECT 1 FROM answers WHERE attempt_id = ? AND question_id = ?', [attemptId, qid]);
+          if (old.isNotEmpty) return;
+        }
         db.execute('''INSERT INTO answers (attempt_id, question_id, answer, updated_at) VALUES (?, ?, ?, ?)
                       ON CONFLICT (attempt_id, question_id) DO UPDATE SET answer = excluded.answer,
                       updated_at = excluded.updated_at''', [attemptId, qid, jsonEncode(value), _now]);
@@ -695,14 +742,15 @@ class ExamService {
     return {'status': 'ok'};
   }
 
-  /// After results are released: each question with the student's answer and the correct one.
+  /// Each question with the student's answer and the correct one. Students see
+  /// their own after results are released; admins see any finished attempt.
   Map<String, Object?> attemptReview(User me, Map<String, dynamic> a) {
     final attemptId = _str(a, 'attempt_id');
     final att = db.select('''SELECT a.*, e.title, e.results_released FROM attempts a JOIN exams e ON e.id = a.exam_id
-                             WHERE a.id = ? AND a.student_id = ?''', [attemptId, me.id]);
-    if (att.isEmpty) return {'status': 'not_found'};
+                             WHERE a.id = ?''', [attemptId]);
+    if (att.isEmpty || (!me.isAdmin && att.first['student_id'] != me.id)) return {'status': 'not_found'};
     final at = att.first;
-    if (at['results_released'] != 1 || at['submitted_at'] == null) return {'status': 'not_released'};
+    if (at['submitted_at'] == null || (!me.isAdmin && at['results_released'] != 1)) return {'status': 'not_released'};
     final order = (jsonDecode(at['question_order'] as String) as List).cast<String>();
     final questions = <Map<String, Object?>>[];
     for (final qid in order) {

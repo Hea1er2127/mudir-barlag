@@ -4,42 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/l10n.dart';
 import '../models.dart';
 import '../services/backend.dart';
-import 'background.dart';
 
 final dateTimeFormat = DateFormat('dd.MM.yyyy HH:mm');
 
 /// The name of a subject in the current language.
 String subjectName(BuildContext context, String? code, String name) => code == null ? name : context.t('subj.$code');
-
-/// Background and language pickers for app bars.
-class AppBarSettings extends StatelessWidget {
-  const AppBarSettings({super.key});
-
-  @override
-  Widget build(BuildContext context) => const Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [BackgroundButton(), LanguageButton()],
-      );
-}
-
-/// Language picker for app bars.
-class LanguageButton extends StatelessWidget {
-  const LanguageButton({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final controller = LanguageScope.of(context);
-    return PopupMenuButton<AppLanguage>(
-      tooltip: context.t('language'),
-      icon: const Icon(Icons.translate),
-      onSelected: controller.select,
-      itemBuilder: (_) => [
-        for (final l in appLanguages)
-          CheckedPopupMenuItem(value: l, checked: l.code == controller.current.code, child: Text(l.nativeName)),
-      ],
-    );
-  }
-}
 
 void showError(BuildContext context, Object error) {
   ScaffoldMessenger.of(context).showSnackBar(

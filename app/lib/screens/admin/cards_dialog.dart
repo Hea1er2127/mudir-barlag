@@ -13,16 +13,18 @@ bool _onlyThisComputer(String url) {
   return host == 'localhost' || host.startsWith('127.');
 }
 
+/// Addresses a phone can use. "localhost" would point it at itself.
+List<String> cardAddresses(List<String> fromServer) => <String>{
+      if (backend.serverUrl != null && !_onlyThisComputer(backend.serverUrl!)) backend.serverUrl!,
+      ...fromServer,
+    }.toList();
+
 /// Makes the PDF of QR cards for a class, or for one student.
 Future<void> printCards(BuildContext context, SchoolClass schoolClass, {String? userId}) async {
   try {
     final res = await backend.qrCards(schoolClass.id, userId: userId);
     if (!context.mounted || res.cards.isEmpty) return;
-    // "localhost" on a card would point a phone at itself.
-    final addresses = <String>{
-      if (backend.serverUrl != null && !_onlyThisComputer(backend.serverUrl!)) backend.serverUrl!,
-      ...res.addresses,
-    }.toList();
+    final addresses = cardAddresses(res.addresses);
     final url = await showDialog<String>(context: context, builder: (_) => _AddressDialog(addresses: addresses));
     if (url == null || !context.mounted) return;
     final bytes = await buildCardsPdf(

@@ -217,8 +217,11 @@ class ResultRow {
     this.mark,
     this.subjectScores = const {},
     this.submittedAt,
+    this.attemptId,
   });
 
+  /// Only for finished exams.
+  final String? attemptId;
   final String fullName;
   final String username;
   final String className;
@@ -235,6 +238,7 @@ class ResultRow {
       (score != null && maxScore != null && maxScore! > 0) ? score! * 100 / maxScore! : null;
 
   factory ResultRow.fromJson(Map<String, dynamic> j) => ResultRow(
+        attemptId: j['attempt_id'] as String?,
         fullName: j['full_name'] as String? ?? '',
         username: j['username'] as String? ?? '',
         className: j['class_name'] as String? ?? '',

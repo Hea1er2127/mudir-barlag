@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/l10n.dart';
 import '../services/backend.dart';
-import '../widgets/common.dart';
 import 'scan_screen.dart';
+import 'settings_screen.dart';
 
 /// QR sign-in needs the camera of a phone; browsers block it on a plain
 /// local network.
@@ -20,7 +20,7 @@ class _AuthPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(actions: const [AppBarSettings()]),
+      appBar: AppBar(actions: const [SettingsButton()]),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),

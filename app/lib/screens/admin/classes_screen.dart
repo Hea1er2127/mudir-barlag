@@ -4,6 +4,7 @@ import '../../l10n/l10n.dart';
 import '../../models.dart';
 import '../../services/backend.dart';
 import '../../widgets/common.dart';
+import 'qr_screen.dart';
 import 'students_screen.dart';
 
 class ClassesScreen extends StatelessWidget {
@@ -56,8 +57,13 @@ class ClassesScreen extends StatelessWidget {
                         await reload();
                       },
                       trailing: PopupMenuButton<String>(
-                        onSelected: (v) => v == 'edit' ? edit(c) : delete(c),
+                        onSelected: (v) => switch (v) {
+                          'qr' => Navigator.push(context, MaterialPageRoute(builder: (_) => QrScreen(schoolClass: c))),
+                          'edit' => edit(c),
+                          _ => delete(c),
+                        },
                         itemBuilder: (_) => [
+                          PopupMenuItem(value: 'qr', child: Text(context.t('qrCards'))),
                           PopupMenuItem(value: 'edit', child: Text(context.t('edit'))),
                           PopupMenuItem(value: 'delete', child: Text(context.t('delete'))),
                         ],

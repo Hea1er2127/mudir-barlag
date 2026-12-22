@@ -1,11 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../l10n/l10n.dart';
 
 enum AppBackground { school, white, black }
 
-/// Holds the chosen background and remembers it on this device.
+enum AppTextSize {
+  normal(1),
+  large(1.2),
+  xlarge(1.4);
+
+  const AppTextSize(this.scale);
+  final double scale;
+}
+
+/// Holds the chosen background and text size and remembers them on this device.
 class BackgroundController extends ChangeNotifier {
   BackgroundController(this._prefs) {
     final saved = _prefs.getString(_key);
@@ -13,10 +21,19 @@ class BackgroundController extends ChangeNotifier {
   }
 
   static const _key = 'background';
+  static const _sizeKey = 'text_size';
   final SharedPreferences _prefs;
   late AppBackground _current;
 
   AppBackground get current => _current;
+
+  AppTextSize get textSize =>
+      AppTextSize.values.firstWhere((s) => s.name == _prefs.getString(_sizeKey), orElse: () => AppTextSize.normal);
+
+  void selectTextSize(AppTextSize s) {
+    _prefs.setString(_sizeKey, s.name);
+    notifyListeners();
+  }
 
   void select(AppBackground b) {
     if (b == _current) return;
@@ -53,24 +70,6 @@ class BackgroundScope extends InheritedNotifier<BackgroundController> {
 
   static BackgroundController of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<BackgroundScope>()!.notifier!;
-}
-
-class BackgroundButton extends StatelessWidget {
-  const BackgroundButton({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final controller = BackgroundScope.of(context);
-    return PopupMenuButton<AppBackground>(
-      tooltip: context.t('background'),
-      icon: const Icon(Icons.wallpaper),
-      onSelected: controller.select,
-      itemBuilder: (_) => [
-        for (final b in AppBackground.values)
-          CheckedPopupMenuItem(value: b, checked: b == controller.current, child: Text(context.t('bg.${b.name}'))),
-      ],
-    );
-  }
 }
 
 class _BackgroundTransitions extends PageTransitionsBuilder {

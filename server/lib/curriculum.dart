@@ -41,10 +41,15 @@ const builtInSubjects = [
 ];
 
 /// School mark from 2 to 5 for [score] out of [max].
-int markFor(num score, num max) {
+/// The lowest percentage that earns each mark; below [three] is a 2.
+typedef MarkLimits = ({int five, int four, int three});
+
+const MarkLimits defaultMarkLimits = (five: 85, four: 70, three: 50);
+
+int markFor(num score, num max, [MarkLimits limits = defaultMarkLimits]) {
   final percent = max > 0 ? score * 100 / max : 0;
-  if (percent >= 85) return 5;
-  if (percent >= 70) return 4;
-  if (percent >= 50) return 3;
+  if (percent >= limits.five) return 5;
+  if (percent >= limits.four) return 4;
+  if (percent >= limits.three) return 3;
   return 2;
 }

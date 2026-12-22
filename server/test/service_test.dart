@@ -244,6 +244,56 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
+  test('a picked option is final, a written answer can be edited', () async {
+    final st = await ok('start_attempt', {'exam_id': examId}, amanToken) as Map;
+    final attempt = st['attempt_id'];
+    await ok('save_answers', {'attempt_id': attempt, 'answers': {qIds[0]: 0, qIds[1]: false, qIds[2]: 'Mary'}}, amanToken);
+    await ok('submit_attempt', {'attempt_id': attempt, 'answers': {qIds[0]: 1, qIds[1]: true, qIds[2]: 'Aşgabat'}},
+        amanToken);
+    final review = await ok('attempt_review', {'attempt_id': attempt}, adminToken) as Map;
+    final given = {for (final q in review['questions'] as List) q['body']: q['answer']};
+    expect(given, {'2+2?': 0, 'Sky is blue': false, 'Capital': 'Aşgabat'});
+  });
+
+  test('admin sees any finished answers, students only their own released ones', () async {
+    final st = await ok('start_attempt', {'exam_id': examId}, amanToken) as Map;
+    await ok('submit_attempt', {'attempt_id': st['attempt_id'], 'answers': {qIds[0]: 1}}, amanToken);
+    final args = {'attempt_id': st['attempt_id']};
+    expect((await ok('attempt_review', args, adminToken) as Map)['status'], 'ok');
+    expect((await ok('attempt_review', args, amanToken) as Map)['status'], 'not_released');
+    expect((await ok('attempt_review', args, mayaToken) as Map)['status'], 'not_found');
+    final rows = (await ok('exam_results', {'exam_id': examId}, adminToken) as Map)['rows'] as List;
+    expect(rows.single['attempt_id'], st['attempt_id']);
+  });
+
+  test('mark limits: admin only, validated, and applied to results', () async {
+    expect(await ok('mark_limits', {}, adminToken), {'five': 85, 'four': 70, 'three': 50});
+    final st = await ok('start_attempt', {'exam_id': examId}, amanToken) as Map;
+    await ok('submit_attempt', {'attempt_id': st['attempt_id'], 'answers': {qIds[0]: 1}}, amanToken); // 2 of 4
+    Future<Object?> mark() async =>
+        ((await ok('exam_results', {'exam_id': examId}, adminToken) as Map)['rows'] as List).single['mark'];
+    expect(await mark(), 3);
+    await ok('save_mark_limits', {'five': 50, 'four': 40, 'three': 30}, adminToken);
+    expect(await mark(), 5);
+    for (final bad in [{'five': 50, 'four': 60, 'three': 30}, {'five': 101, 'four': 70, 'three': 50}]) {
+      expect((await call('save_mark_limits', bad, adminToken)).$2, 'bad_limits');
+    }
+    expect((await call('mark_limits', {}, amanToken)).$1, 403);
+  });
+
+  test('admin changes their password; students cannot use this', () async {
+    final other = (await ok('login', {'username': 'admin', 'password': 'secret1'}) as Map)['token'] as String;
+    expect((await call('change_password', {'old_password': 'x', 'new_password': 'secret2'}, adminToken)).$2,
+        'wrong_password');
+    expect((await call('change_password', {'old_password': 'secret1', 'new_password': '1'}, adminToken)).$2,
+        'weak_password');
+    await ok('change_password', {'old_password': 'secret1', 'new_password': 'secret2'}, adminToken);
+    expect((await call('me', {}, other)).$1, 401);
+    await ok('me', {}, adminToken);
+    await ok('login', {'username': 'admin', 'password': 'secret2'});
+    expect((await call('change_password', {'old_password': 'secret1', 'new_password': 'secret9'}, amanToken)).$1, 403);
+  });
+
   test('database survives a restart', () async {
     final dir = Directory.systemTemp.createTempSync();
     final path = '${dir.path}/exams.db';

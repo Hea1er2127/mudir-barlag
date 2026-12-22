@@ -40,6 +40,11 @@ void _migrate(Database db, bool seedQuestions) {
       rethrow;
     }
   }
+  if (version < 3) {
+    // School-wide choices made by the admin, such as the mark limits.
+    db.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);');
+    db.execute('PRAGMA user_version = 3;');
+  }
 }
 
 const _schemaV2 = '''

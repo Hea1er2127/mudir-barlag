@@ -104,7 +104,8 @@ class _ExamScreenState extends State<ExamScreen> {
   }
 
   void _answer(ExamQuestion q, Object? value) {
-    if (_finished) return;
+    // A picked option is final; written answers can be edited.
+    if (_finished || (q.type != QuestionType.short && q.answer != null)) return;
     setState(() => q.answer = value);
     _store.put(q.id, value);
     _debounce?.cancel();
@@ -247,6 +248,15 @@ class _ExamScreenState extends State<ExamScreen> {
             Text(q.body, style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 20),
             ..._answerWidgets(q),
+            if (q.type != QuestionType.short)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(children: [
+                  Icon(q.answer == null ? Icons.info_outline : Icons.lock, size: 18),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(context.t('answerLocked'), style: Theme.of(context).textTheme.bodySmall)),
+                ]),
+              ),
           ]),
         ),
         SafeArea(

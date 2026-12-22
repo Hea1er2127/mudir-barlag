@@ -22,6 +22,7 @@ class Api {
     // any signed in user
     'me': ('user', (me, _, _) => me!.toJson()),
     'logout': ('user', (_, token, _) => service.logout(token)),
+    'attempt_review': ('user', (me, _, a) => service.attemptReview(me!, a)),
     // admin
     'classes': ('admin', (_, _, _) => service.classes()),
     'save_class': ('admin', (_, _, a) => service.saveClass(a)),
@@ -42,12 +43,14 @@ class Api {
     'set_exam_flag': ('admin', (_, _, a) => service.setExamFlag(a)),
     'delete_exam': ('admin', (_, _, a) => service.deleteExam(a)),
     'exam_results': ('admin', (_, _, a) => service.examResults(a)),
+    'change_password': ('admin', (me, token, a) => service.changePassword(me!, token, a)),
+    'mark_limits': ('admin', (_, _, _) => service.markLimits()),
+    'save_mark_limits': ('admin', (_, _, a) => service.saveMarkLimits(a)),
     // student
     'student_exams': ('student', (me, _, _) => service.studentExams(me!)),
     'start_attempt': ('student', (me, _, a) => service.startAttempt(me!, a)),
     'save_answers': ('student', (me, _, a) => service.saveAnswers(me!, a)),
     'submit_attempt': ('student', (me, _, a) => service.submitAttempt(me!, a)),
-    'attempt_review': ('student', (me, _, a) => service.attemptReview(me!, a)),
   };
 
   static const _cors = {

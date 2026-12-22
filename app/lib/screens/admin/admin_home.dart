@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
-import '../../services/backend.dart';
-import '../../widgets/common.dart';
+import '../settings_screen.dart';
 import 'classes_screen.dart';
 import 'exams_screen.dart';
 import 'questions_screen.dart';
@@ -34,8 +33,7 @@ class _AdminHomeState extends State<AdminHome> {
       appBar: AppBar(
         title: Text('${context.t('adminPanel')} · ${tabs[_tab].$2}'),
         actions: [
-          const AppBarSettings(),
-          IconButton(tooltip: context.t('signOut'), icon: const Icon(Icons.logout), onPressed: backend.signOut),
+          const SettingsButton(),
         ],
       ),
       body: wide

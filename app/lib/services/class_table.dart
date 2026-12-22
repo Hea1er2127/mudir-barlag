@@ -47,3 +47,33 @@ List<List<String>> classTableRows(
         }(),
   ];
 }
+
+/// One class's marks: a line per student and, underneath, how many of each
+/// mark every subject got.
+class MarkSheet {
+  MarkSheet(this.className, this.students, this.totals);
+  final String className;
+
+  /// [marks] per subject (null when not taken), [counts] of 2, 3, 4 and 5.
+  final List<({ResultRow row, List<int?> marks, List<int> counts})> students;
+
+  /// For 5, 4, 3 and 2: how many students got it in each subject.
+  final List<(int, List<int>)> totals;
+}
+
+List<MarkSheet> markSheets(ExamResults results) => [
+      for (final name in {for (final r in results.rows) r.className})
+        () {
+          final students = [
+            for (final r in results.rows.where((r) => r.className == name))
+              () {
+                final marks = [for (final s in results.subjects) r.subjectScores[s.id]?.mark];
+                return (row: r, marks: marks, counts: [for (final m in [2, 3, 4, 5]) marks.where((x) => x == m).length]);
+              }(),
+          ];
+          return MarkSheet(name, students, [
+            for (final m in [5, 4, 3, 2])
+              (m, [for (var i = 0; i < results.subjects.length; i++) students.where((s) => s.marks[i] == m).length]),
+          ]);
+        }(),
+    ];

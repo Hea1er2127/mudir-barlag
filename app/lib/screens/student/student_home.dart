@@ -4,6 +4,7 @@ import '../../l10n/l10n.dart';
 import '../../models.dart';
 import '../../services/backend.dart';
 import '../../widgets/common.dart';
+import '../settings_screen.dart';
 import 'exam_screen.dart';
 import 'review_screen.dart';
 
@@ -35,8 +36,7 @@ class _StudentHomeState extends State<StudentHome> {
       appBar: AppBar(
         title: Text(context.t('myExams')),
         actions: [
-          const AppBarSettings(),
-          IconButton(tooltip: context.t('signOut'), icon: const Icon(Icons.logout), onPressed: backend.signOut),
+          const SettingsButton(),
         ],
       ),
       body: AsyncView<List<StudentExam>>(

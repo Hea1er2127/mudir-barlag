@@ -13,6 +13,9 @@ class ExamStatusException implements Exception {
 
 /// The server said no. [code] is a short reason such as `bad_login`,
 /// `in_use` or `username_taken`.
+/// The lowest percentage that earns each mark.
+typedef MarkLimits = ({int five, int four, int three});
+
 class BackendException implements Exception {
   BackendException(this.code);
   final String code;
@@ -49,6 +52,11 @@ abstract class ExamBackend extends ChangeNotifier {
   /// Signs a student in with their QR card, which also says where the server is.
   Future<void> signInWithCard(String url, String token);
   Future<void> signOut();
+
+  /// Admin only.
+  Future<void> changePassword(String oldPassword, String newPassword);
+  Future<MarkLimits> markLimits();
+  Future<void> saveMarkLimits(MarkLimits limits);
 
   // admin
   Future<List<SchoolClass>> classes();

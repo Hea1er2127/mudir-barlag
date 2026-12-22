@@ -4,6 +4,7 @@ import 'package:mobile_scanner/mobile_scanner.dart' show BarcodeFormat;
 import 'package:quarter_exam/l10n/languages.dart';
 import 'package:quarter_exam/models.dart';
 import 'package:quarter_exam/services/cards_pdf.dart';
+import 'package:quarter_exam/services/class_table.dart';
 import 'package:quarter_exam/services/excel_service.dart';
 import 'package:quarter_exam/services/qr_card.dart';
 
@@ -52,6 +53,35 @@ void main() {
         ExcelService.buildResults(examTitle: 'Q2', results: results, t: (k) => tkStrings[k] ?? k));
     final classes = excel.tables[tkStrings['classes']]!;
     expect(classes.rows, hasLength(4)); // header, 9A, 9B, all classes
+  });
+
+  test('mark sheet: marks per subject, counts per student and per subject, Excel per class', () {
+    ResultRow student(String cls, String name, List<int?> marks) => ResultRow(
+          fullName: name, username: name, className: cls, status: 'finished',
+          subjectScores: {
+            for (final (i, m) in marks.indexed)
+              if (m != null) 's$i': (score: 1, max: 1, mark: m)
+          },
+        );
+    final results = ExamResults(subjects: [
+      Subject(id: 's0', name: 'Matematika', code: 'math'),
+      Subject(id: 's1', name: 'Fizika', code: 'physics'),
+    ], rows: [
+      student('9A', 'Aman', [5, 5]),
+      student('9A', 'Maya', [4, null]),
+      student('9B', 'Jeren', [2, 3]),
+    ]);
+    final sheets = markSheets(results);
+    expect(sheets.map((s) => s.className), ['9A', '9B']);
+    expect(sheets.first.students.first.counts, [0, 0, 0, 2]); // 2, 3, 4, 5
+    expect(sheets.first.totals.map((t) => t.$2), [[1, 1], [1, 0], [0, 0], [0, 0]]); // 5, 4, 3, 2
+
+    final excel = Excel.decodeBytes(ExcelService.buildMarkSheets(results: results, t: (k) => tkStrings[k] ?? k));
+    expect(excel.tables.keys, ['9A', '9B']);
+    String line(int i) => excel.tables['9A']!.rows[i].map((c) => c?.value?.toString() ?? '').join(',');
+    expect(line(0).split(',').first, '9A');
+    expect(excel.tables['9A']!.rows[1].skip(5).map((c) => c?.value?.toString()), ['2', '3', '4', '5']); // header
+    expect(line(2), '1,Aman,5,5,,0,0,0,2');
   });
 }
 

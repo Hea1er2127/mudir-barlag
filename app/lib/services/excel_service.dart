@@ -77,6 +77,55 @@ class ExcelService {
     return Uint8List.fromList(excel.encode()!);
   }
 
+  /// The mark sheets, one worksheet per class, and saves them.
+  static Future<String?> exportMarkSheets({
+    required String title,
+    required ExamResults results,
+    required String Function(String key) t,
+  }) =>
+      saveBytes('$title ${t('allResults')}', buildMarkSheets(results: results, t: t), 'xlsx', MimeType.microsoftExcel);
+
+  static Uint8List buildMarkSheets({required ExamResults results, required String Function(String key) t}) {
+    final excel = Excel.createExcel();
+    final first = excel.getDefaultSheet() ?? 'Sheet1';
+    TextCellValue text(String v) => TextCellValue(v);
+    IntCellValue? number(int? v) => v == null ? null : IntCellValue(v);
+    final sheets = markSheets(results);
+    if (sheets.isNotEmpty) excel.rename(first, sheets.first.className);
+    for (final m in sheets) {
+      final sheet = excel[m.className];
+      sheet.appendRow([text(m.className)]);
+      sheet.merge(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0),
+          CellIndex.indexByColumnRow(columnIndex: results.subjects.length + 1, rowIndex: 0));
+      sheet.appendRow([
+        text('№'),
+        text(t('fullName')),
+        for (final s in results.subjects) text(s.code == null ? s.name : t('subj.${s.code}')),
+        null,
+        for (final mark in [2, 3, 4, 5]) IntCellValue(mark),
+      ]);
+      for (final (i, s) in m.students.indexed) {
+        sheet.appendRow([
+          IntCellValue(i + 1),
+          text(s.row.fullName),
+          for (final mark in s.marks) number(mark),
+          null,
+          for (final n in s.counts) IntCellValue(n),
+        ]);
+      }
+      sheet.appendRow([]);
+      for (final (mark, counts) in m.totals) {
+        sheet.appendRow([null, IntCellValue(mark), for (final n in counts) IntCellValue(n)]);
+      }
+      sheet.setColumnWidth(0, 5);
+      sheet.setColumnWidth(1, 28);
+      for (var i = 0; i < results.subjects.length; i++) {
+        sheet.setColumnWidth(i + 2, 18);
+      }
+    }
+    return Uint8List.fromList(excel.encode()!);
+  }
+
   /// Reads a student list: full name, username, password per row; the first
   /// row is a header.
   static List<({String fullName, String username, String password})> readStudents(Uint8List bytes) {

@@ -5,6 +5,7 @@ import '../../models.dart';
 import '../../services/backend.dart';
 import '../../widgets/common.dart';
 import 'exam_editor.dart';
+import 'all_results_screen.dart';
 import 'results_screen.dart';
 
 class ExamsScreen extends StatefulWidget {
@@ -94,6 +95,14 @@ class _ExamsScreenState extends State<ExamsScreen> {
                               onPressed: () => Navigator.push(
                                   context, MaterialPageRoute(builder: (_) => ResultsScreen(exam: e))),
                             ),
+                            // Once the exam has closed for everyone.
+                            if (DateTime.now().isAfter(e.endsAt))
+                              TextButton.icon(
+                                icon: const Icon(Icons.table_chart),
+                                label: Text(context.t('allResults')),
+                                onPressed: () => Navigator.push(
+                                    context, MaterialPageRoute(builder: (_) => AllResultsScreen(exam: e))),
+                              ),
                           ]),
                         ]),
                       ),

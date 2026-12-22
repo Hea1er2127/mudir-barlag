@@ -74,8 +74,9 @@ Requires Flutter 3.50 or newer.
 **Admin:**
 - **Classes:** pick a number (3–12) and a Turkmen letter (A–L). Add students one
   by one, or from an Excel file with columns full name, username, password.
-- **QR cards:** open a class and press the QR button to get a PDF, eight cards
-  to a page. "Replace QR card" on a student makes a lost card stop working.
+- **QR cards:** in the ⋮ menu beside a class, **QR cards** shows each
+  student's code on screen to scan. The PDF button there (or the QR button
+  inside the class) saves them for printing, eight cards to a page. "Replace QR card" on a student makes a lost card stop working.
 - **Subjects:** 15 are built in, each with its grades. They cannot be added or
   removed.
 - **Question bank:** multiple choice, true/false, short answer. It starts with
@@ -84,12 +85,22 @@ Requires Flutter 3.50 or newer.
 - **Exams:** one or several subjects, classes of one grade, opening and closing
   time, time limit, shuffling. "Visible to students" and "Results released"
   switches on each exam.
+- **All results:** after an exam closes, one table per class with each
+  student's mark in every subject and the counts of 2s to 5s. Tap a name to see
+  that student's answers. Excel export has one sheet per class.
 - **Results:** per student and per class, with marks, average, hil and ýetişik,
   for each subject and the whole exam. Excel export has both sheets.
 
-**Marks:** 5 from 85%, 4 from 70%, 3 from 50%, otherwise 2 (`markFor` in
-`server/lib/curriculum.dart`). Hil is the share with 4 or 5, ýetişik the share
-with 3, 4 or 5, out of the students who took the exam.
+**Marks:** by default 5 from 85%, 4 from 70%, 3 from 50%, otherwise 2. The
+admin can change these in Settings; past results are recalculated. Hil is the
+share with 4 or 5, ýetişik the share with 3, 4 or 5, out of the students who
+took the exam.
+
+**Settings** (gear button): background (school, white, black), language and text
+size for everyone; password and mark limits for the admin; sign out.
+
+**Answers:** in multiple choice and true/false questions the first pick is
+final. Written answers can be edited until the exam is sent.
 
 **Screenshots:** the Android app blocks screenshots and screen recording. The
 web admin panel in a browser cannot, and neither can stop a photo taken with

@@ -153,6 +153,20 @@ class HttpBackend extends ExamBackend {
   // ---------------------------------------------------------------- admin
 
   @override
+  Future<void> changePassword(String oldPassword, String newPassword) async =>
+      await _call('change_password', {'old_password': oldPassword, 'new_password': newPassword});
+
+  @override
+  Future<MarkLimits> markLimits() async {
+    final j = await _call('mark_limits') as Map;
+    return (five: j['five'] as int, four: j['four'] as int, three: j['three'] as int);
+  }
+
+  @override
+  Future<void> saveMarkLimits(MarkLimits limits) async =>
+      await _call('save_mark_limits', {'five': limits.five, 'four': limits.four, 'three': limits.three});
+
+  @override
   Future<List<SchoolClass>> classes() async => _list(await _call('classes')).map(SchoolClass.fromJson).toList();
 
   @override

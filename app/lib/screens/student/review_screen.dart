@@ -8,13 +8,16 @@ import '../../widgets/common.dart';
 /// After results are released: each question with the student's answer and the
 /// correct one.
 class ReviewScreen extends StatelessWidget {
-  const ReviewScreen({super.key, required this.attemptId});
+  const ReviewScreen({super.key, required this.attemptId, this.studentName});
   final String attemptId;
+
+  /// Shown to the admin, who can open any student's answers.
+  final String? studentName;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(context.t('results'))),
+      appBar: AppBar(title: Text(studentName ?? context.t('results'))),
       body: AsyncView<Map<String, dynamic>>(
         load: () => backend.reviewAttempt(attemptId),
         builder: (context, data, _) {
@@ -38,7 +41,7 @@ class ReviewScreen extends StatelessWidget {
                     title: Text('${i + 1}. ${q['body']}'),
                     subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       const SizedBox(height: 4),
-                      Text(context.t('yourAnswer', {'answer': _show(context, q, q['answer'])})),
+                      Text(context.t(studentName == null ? 'yourAnswer' : 'theirAnswer', {'answer': _show(context, q, q['answer'])})),
                       if (!ok) Text(context.t('correctAnswerIs', {'answer': _show(context, q, q['correct'])})),
                     ]),
                     trailing: Text('${fmtNum(q['points_awarded'] as num)}/${fmtNum(q['points'] as num)}'),

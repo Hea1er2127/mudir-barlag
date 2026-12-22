@@ -44,6 +44,12 @@ class MudirBarlagApp extends StatelessWidget {
           // Includes the iOS-style (Cupertino) strings too.
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: background.theme(),
+          builder: (context, child) {
+            final media = MediaQuery.of(context);
+            // On top of the size chosen in the phone's own settings.
+            final scale = media.textScaler.scale(1) * background.textSize.scale;
+            return MediaQuery(data: media.copyWith(textScaler: TextScaler.linear(scale)), child: child!);
+          },
           home: const RootGate(),
         ),
       ),
