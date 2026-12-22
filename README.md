@@ -91,6 +91,10 @@ Requires Flutter 3.50 or newer.
 `server/lib/curriculum.dart`). Hil is the share with 4 or 5, ýetişik the share
 with 3, 4 or 5, out of the students who took the exam.
 
+**Screenshots:** the Android app blocks screenshots and screen recording. The
+web admin panel in a browser cannot, and neither can stop a photo taken with
+another phone.
+
 **Background:** the picture button at the top switches between school (the
 default), white and black.
 
