@@ -73,15 +73,20 @@ void main() {
     ]);
     final sheets = markSheets(results);
     expect(sheets.map((s) => s.className), ['9A', '9B']);
-    expect(sheets.first.students.first.counts, [0, 0, 0, 2]); // 2, 3, 4, 5
-    expect(sheets.first.totals.map((t) => t.$2), [[1, 1], [1, 0], [0, 0], [0, 0]]); // 5, 4, 3, 2
+    final a = sheets.first;
+    expect(a.students.first.counts, [0, 0, 0, 2]); // 2, 3, 4, 5
+    expect([a.bySubject(5, 0), a.bySubject(4, 0), a.bySubject(5, 1)], [1, 1, 1]);
+    // Out of both students, though Maya has no physics mark.
+    expect([a.subjectYetishik(1), a.subjectHil(1)], [50, 50]);
+    expect([a.allFives, a.foursAndFives, a.withThrees, a.classYetishik], [1, 1, 0, 100]);
 
     final excel = Excel.decodeBytes(ExcelService.buildMarkSheets(results: results, t: (k) => tkStrings[k] ?? k));
     expect(excel.tables.keys, ['9A', '9B']);
-    String line(int i) => excel.tables['9A']!.rows[i].map((c) => c?.value?.toString() ?? '').join(',');
-    expect(line(0).split(',').first, '9A');
-    expect(excel.tables['9A']!.rows[1].skip(5).map((c) => c?.value?.toString()), ['2', '3', '4', '5']); // header
-    expect(line(2), '1,Aman,5,5,,0,0,0,2');
+    String? value(String cell) => excel.tables['9A']!.cell(CellIndex.indexByString(cell)).value?.toString();
+    expect([value('A1'), value('C1'), value('B3'), value('C3')], ['t/b', 'Matematika', 'Aman', '5']);
+    expect(value('E3'), contains('COUNTIF(C3:D3,2)'));
+    expect(value('B5'), isNull);
+    expect(value('C5'), 'Jemi: 2,3,4,5-lik bahalar');
   });
 }
 

@@ -17,7 +17,11 @@ server/   Exam server: a small Dart program and one database file (exams.db)
   grading. Students never receive the answer key.
 - The **admin panel** is the same app. Open the server's address in a browser
   on any computer in the school, or use the app on a phone or tablet.
-- **Students** use the Android app and scan their QR card. The card also holds
+- **Students without a phone** can use a school computer: open the server's
+  address in a browser (for example `http://192.168.1.10:8080`), sign in with
+  username and password, and **sign out afterwards**, or the next person at that
+  computer is still signed in. No internet is needed.
+- **Students** with a phone use the Android app and scan their QR card. The card also holds
   the server's address, so they type nothing. Username and password still work
   as a second way in (then the address, for example `192.168.1.10`, is typed
   once).
@@ -85,9 +89,12 @@ Requires Flutter 3.50 or newer.
 - **Exams:** one or several subjects, classes of one grade, opening and closing
   time, time limit, shuffling. "Visible to students" and "Results released"
   switches on each exam.
-- **All results:** after an exam closes, one table per class with each
-  student's mark in every subject and the counts of 2s to 5s. Tap a name to see
-  that student's answers. Excel export has one sheet per class.
+- **All results:** after an exam closes, the school's report sheet for each
+  class: marks per subject, counts of 2s to 5s, ýetişik and hil by subject and
+  for the whole class. Tap a name to see that student's answers. The Excel
+  export has one sheet per class, with formulas; missed lessons, boys and girls
+  are left blank to fill in by hand. In this report ýetişik and hil are out of
+  every student in the class, so an absent student lowers them.
 - **Results:** per student and per class, with marks, average, hil and ýetişik,
   for each subject and the whole exam. Excel export has both sheets.
 

@@ -48,32 +48,48 @@ List<List<String>> classTableRows(
   ];
 }
 
-/// One class's marks: a line per student and, underneath, how many of each
-/// mark every subject got.
+/// One class's end-of-exam report, laid out like the school's own sheet: a line
+/// per student with a mark per subject, then the class figures. Percentages are
+/// out of every student of the class, whether or not they took the exam.
 class MarkSheet {
-  MarkSheet(this.className, this.students, this.totals);
+  MarkSheet(this.className, this.students, this.subjectCount);
   final String className;
+  final int subjectCount;
 
   /// [marks] per subject (null when not taken), [counts] of 2, 3, 4 and 5.
   final List<({ResultRow row, List<int?> marks, List<int> counts})> students;
 
-  /// For 5, 4, 3 and 2: how many students got it in each subject.
-  final List<(int, List<int>)> totals;
+  int get size => students.length;
+
+  /// How many students got [mark] in subject number [subject].
+  int bySubject(int mark, int subject) => students.where((s) => s.marks[subject] == mark).length;
+
+  double _percent(int n) => size == 0 ? 0 : n * 100 / size;
+
+  /// Ýetişik and hil of one subject.
+  double subjectYetishik(int i) => _percent(bySubject(3, i) + bySubject(4, i) + bySubject(5, i));
+  double subjectHil(int i) => _percent(bySubject(4, i) + bySubject(5, i));
+
+  /// "5": only fives.
+  int get allFives => students.where((s) => s.counts[3] == subjectCount).length;
+
+  /// "5-4": fours and fives, at least one four.
+  int get foursAndFives => students.where((s) => s.counts[0] == 0 && s.counts[1] == 0 && s.counts[2] > 0).length;
+
+  /// "3": at least one three and no two.
+  int get withThrees => students.where((s) => s.counts[0] == 0 && s.counts[1] > 0).length;
+
+  double get classYetishik => _percent(allFives + foursAndFives + withThrees);
+  double get classHil => _percent(allFives + foursAndFives);
 }
 
 List<MarkSheet> markSheets(ExamResults results) => [
       for (final name in {for (final r in results.rows) r.className})
-        () {
-          final students = [
-            for (final r in results.rows.where((r) => r.className == name))
-              () {
-                final marks = [for (final s in results.subjects) r.subjectScores[s.id]?.mark];
-                return (row: r, marks: marks, counts: [for (final m in [2, 3, 4, 5]) marks.where((x) => x == m).length]);
-              }(),
-          ];
-          return MarkSheet(name, students, [
-            for (final m in [5, 4, 3, 2])
-              (m, [for (var i = 0; i < results.subjects.length; i++) students.where((s) => s.marks[i] == m).length]),
-          ]);
-        }(),
+        MarkSheet(name, [
+          for (final r in results.rows.where((r) => r.className == name))
+            () {
+              final marks = [for (final s in results.subjects) r.subjectScores[s.id]?.mark];
+              return (row: r, marks: marks, counts: [for (final m in [2, 3, 4, 5]) marks.where((x) => x == m).length]);
+            }(),
+        ], results.subjects.length),
     ];

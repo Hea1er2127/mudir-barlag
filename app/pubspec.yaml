@@ -46,6 +46,7 @@ dependencies:
   mobile_scanner: ^7.5.1
   pdf: ^3.12.0
   barcode: ^2.2.9
+  archive: ^3.6.1
 dev_dependencies:
   flutter_test:
     sdk: flutter
