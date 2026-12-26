@@ -109,10 +109,6 @@ size for everyone; password and mark limits for the admin; sign out.
 **Answers:** in multiple choice and true/false questions the first pick is
 final. Written answers can be edited until the exam is sent.
 
-**Screenshots:** the Android app blocks screenshots and screen recording. The
-web admin panel in a browser cannot, and neither can stop a photo taken with
-another phone.
-
 **Background:** the picture button at the top switches between school (the
 default), white and black.
 
